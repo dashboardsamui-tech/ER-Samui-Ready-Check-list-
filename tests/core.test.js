@@ -132,7 +132,7 @@ test('saveConfig: validates, bumps version, strips junk', () => {
   const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: cfg });
   assert.strictEqual(r.version, 2);
   const it = r.config.lists.M1.items;
-  assert.strictEqual(it.length, 8); assert.deepStrictEqual(it[7], { n: 'เครื่องวัดไข้', q: 3, sub: ['แบตเตอรี่'] });
+  assert.strictEqual(it.length, 8); assert.deepStrictEqual(it[7], { n: 'เครื่องวัดไข้', q: 3, sub: ['แบตเตอรี่'], e: 0 });
   assert.strictEqual(r.config.narc[3].ys, 1); assert.strictEqual(r.config.kpi.slice(-1)[0][1], 'c');
   assert.strictEqual(C.handle(s, MORNING, 'a@gmail.com', 'config').version, 2);
   throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: { lists: { M1: { items: 'x' } } } }), 'bad_config');
@@ -158,5 +158,49 @@ test('expiry dates carry over to later shifts', () => {
   C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'Leader', type: 'L', payload: { exp: { RI: '2027-01-01' } } });
   const st = C.handle(s, MORNING, 'a@gmail.com', 'shift', { date: '2026-12-06', shift: 'E' });
   assert.deepStrictEqual(st.exp.L, { RI: '2027-01-01' });
+});
+test('shift summary form: staff positions, nurse count for productivity, old config upgrade', () => {
+  const s = seeded();
+  const cfg = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
+  assert.deepStrictEqual(cfg.form[0].items.map(x => x.n).slice(0, 7), ['แพทย์ EP', 'แพทย์ Intern', 'พยาบาล', 'Paramedic', 'AEMT', 'PN', 'NA']);
+  assert.strictEqual(C.nursesOf({ 'พยาบาล': 4, 'PN': 2 }, cfg), 4);
+  cfg.form[0].items.find(x => x.n === 'PN').use = 'nurse';
+  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: cfg });
+  assert.strictEqual(C.nursesOf({ 'พยาบาล': 4, 'PN': 2 }, r.config), 6);
+  assert.strictEqual(C.nursesOf({ 'จำนวนพยาบาล': 5 }, r.config), 5); // first-version records
+  // a config saved by the first version (form as arrays) is upgraded on read
+  const old = C.defaultConfig(); old.form = [['x', [['a', 1]]]]; old.lists.L.items.forEach(x => delete x.e); old.narc.forEach(x => delete x.e);
+  s.setProp('config', JSON.stringify(old));
+  const up = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
+  assert.strictEqual(up.form[0].id, 'info'); assert.strictEqual(up.lists.L.items[0].e, 1); assert.strictEqual(up.narc[0].e, 1);
+});
+test('saveConfig: form sections, item kinds, duplicate names, Exp slot counts', () => {
+  const s = seeded(), cfg = C.defaultConfig();
+  cfg.form.push({ id: 'new one!', t: ' หัวข้อใหม่ ', chk: true, items: [{ n: 'ก', k: 's', of: 'refin', req: 1 }, { n: 'ข', k: 's', of: 'nope' }, { n: 'ค', k: 'o', opts: [] }, { n: 'ง', k: 'o', opts: ['x', ' '] }, { n: '' }] });
+  cfg.lists.L.items[0].e = 3; cfg.lists.L.items[1].e = 0; cfg.lists.M2.items[0].e = 2; cfg.narc[0].e = 99;
+  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: cfg }).config;
+  const sec = r.form[r.form.length - 1];
+  assert.strictEqual(sec.id, 'newone'); assert.strictEqual(sec.t, 'หัวข้อใหม่'); assert.strictEqual(sec.chk, 1);
+  assert.deepStrictEqual(sec.items, [{ n: 'ก', k: 's', req: 1, of: 'refin' }, { n: 'ข', k: 'c' }, { n: 'ค', k: 'c' }, { n: 'ง', k: 'o', opts: ['x'] }]);
+  assert.strictEqual(r.lists.L.items[0].e, 3); assert.strictEqual(r.lists.L.items[1].e, 0); assert.strictEqual(r.lists.M2.items[0].e, 2); assert.strictEqual(r.narc[0].e, 10);
+  // saving again keeps an explicit 0 (not reset to the default of 1)
+  assert.strictEqual(C.handle(s, MORNING, 'admin@gmail.com', 'me').config.lists.L.items[1].e, 0);
+  const dup = C.defaultConfig(); dup.form[1].items.push({ n: 'พยาบาล' });
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: dup }), 'bad_config');
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: Object.assign(C.defaultConfig(), { form: [] }) }), 'bad_config');
+});
+test('me includes the current shift team; dashboard reads nurses from the new form', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M2' });
+  assert.strictEqual(C.handle(s, MORNING, 'b@gmail.com', 'me').team.M2.email, 'a@gmail.com');
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M3', type: 'E', payload: { esi: [0, 0, 7, 0, 0] } });
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'Inchart', type: 'S', payload: { f: { 'พยาบาล': 3 } } });
+  const row = C.handle(s, MORNING, 'admin@gmail.com', 'dashboard', { days: 1 }).rows[0];
+  assert.strictEqual(row.nurses, 3);
+});
+test('expiry dates carry over for M1/M2 too', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M2', type: 'M2', payload: { exp: { 'Monitor 1': '2027-02-01' } } });
+  assert.deepStrictEqual(C.handle(s, MORNING, 'b@gmail.com', 'shift', { date: '2026-12-06', shift: 'E' }).exp.M2, { 'Monitor 1': '2027-02-01' });
 });
 console.log(`\n${pass} passed`);

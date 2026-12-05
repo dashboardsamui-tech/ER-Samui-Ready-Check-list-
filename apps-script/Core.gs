@@ -58,25 +58,50 @@ var ErCore = (function () {
   function isOpen(now, date, shift) { return openShifts(now).some(function (o) { return o.date === date && o.shift === shift; }); }
 
   // ---------- default config (from the paper forms) ----------
-  function it(n, q, sub) { return { n: n, q: q, sub: sub || [] }; }
+  function it(n, q, sub, e) { var o = { n: n, q: q, sub: sub || [] }; if (e) o.e = e; return o; }
+  function lit(n, q) { return it(n, q, null, 1); } // drug with one Exp date slot
   var MON = ['Cuff BP', 'O2 saturation', 'สาย EKG'];
+  // Shift summary form. Item kinds: c = counter, s = total of another section (of), o = pick one of opts.
+  // use: 'nurse' = counted as nursing staff for Productivity, 'total' = total patients of the shift.
+  function fi(n, req, x) { var o = { n: n, k: 'c' }; if (req) o.req = 1; for (var k in x || {}) o[k] = x[k]; return o; }
+  function fsec(id, t, items, chk) { var o = { id: id, t: t, items: items }; if (chk) o.chk = 1; return o; }
+  function defaultForm() {
+    return [
+      fsec('info', 'ข้อมูลเวร', [fi('แพทย์ EP', 1), fi('แพทย์ Intern', 1), fi('พยาบาล', 1, { use: 'nurse' }), fi('Paramedic', 1), fi('AEMT', 1), fi('PN', 1), fi('NA', 1), fi('จำนวนผู้ป่วยทั้งหมด', 1, { use: 'total' })]),
+      fsec('entry', 'ช่องทางการเข้ารับบริการ', [fi('Walk-in case', 1), fi('EMS case', 1), fi('อุบัติเหตุจราจร'), fi('อุบัติเหตุอื่นๆ'), fi('Case ที่รับมาจาก OPD', 1), fi('Refer in case', 1, { k: 's', of: 'refin' })], 1),
+      fsec('refin', 'Refer in แต่ละ รพ.', [fi('รพ.เกาะพะงัน', 1), fi('รพ.เกาะเต่า'), fi('รพ.บ้านดอน'), fi('รพ.สมุยอินเตอร์'), fi('รพ.วัฒนแพทย์'), fi('รพ.กรุงเทพสมุย'), fi('รพ.ไทยอินเตอร์'), fi('รพ.อื่นๆ')]),
+      fsec('fast', 'Fast track (STEMI, Stroke, Sepsis)', [fi('STEMI ทั้งหมด'), fi('Primary PCI'), fi('Thrombolysis'), fi('Stroke ทั้งหมด'), fi('rt-PA'), fi('TNK'), fi('Thrombectomy'), fi('Thrombectomy ส่ง รพ.', 0, { k: 'o', opts: ['รพ.วัฒนแพทย์', 'รพ.สุราษฎร์ธานี'] }), fi('Sepsis ทั้งหมด'), fi('Sepsis ได้ ATB ภายใน 1 ชม.')]),
+      fsec('out', 'Outcome', [fi('Admit', 1), fi('Refer out', 1), fi('Discharge', 1), fi('Dead at ER', 1), fi('Dead before arrival'), fi('ผู้ป่วยค้าง OPD หลัง 20.00 น.'), fi('Discharge against medical advice')]),
+      fsec('status', 'ER status ตอนส่งเวร', [fi('คงค้าง รอ admit'), fi('คงค้าง รอ refer out'), fi('คงเหลือจาก OPD หลัง 20:00')])
+    ];
+  }
+  // Configs saved by older versions: old form layout (arrays), no Exp slot counts.
+  function upgrade(c) {
+    if (!c) return c;
+    if (!Array.isArray(c.form) || (c.form.length && Array.isArray(c.form[0]))) c.form = defaultForm();
+    if (c.lists && c.lists.L) c.lists.L.items.forEach(function (x) { if (x.e == null) x.e = 1; });
+    (c.narc || []).forEach(function (x) { if (x.e == null) x.e = 1; });
+    delete c.thrombectomyTo;
+    return c;
+  }
+  // Nursing staff count of a shift summary (sum of items marked use:'nurse'); null when not filled in.
+  function nursesOf(f, cfg) {
+    if (!f) return null;
+    var n = 0, any = false;
+    (cfg.form || []).forEach(function (sec) { (sec.items || []).forEach(function (x) { if (x.use === 'nurse' && f[x.n] != null) { n += +f[x.n] || 0; any = true; } }); });
+    if (!any && f['จำนวนพยาบาล'] != null) return +f['จำนวนพยาบาล'] || null; // records from the first version
+    return any ? n : null;
+  }
   function defaultConfig() {
     return {
       lists: {
-        L: { title: 'ยาตู้เย็น / ยาฉุกเฉิน', role: 'Leader', exp: true, items: [it('RI', 2), it('ยาพ่น Ventolin', 1), it('ยาพ่น Berodual', 1), it('Heparin', 1), it('ยาชาหยอดตา', 5), it('Methergin', 3), it('Syntocinon', 5), it('Succinylcholine', 1), it('Propofol', 2), it('Etomidate', 20)] },
+        L: { title: 'ยาตู้เย็น / ยาฉุกเฉิน', role: 'Leader', exp: true, items: [lit('RI', 2), lit('ยาพ่น Ventolin', 1), lit('ยาพ่น Berodual', 1), lit('Heparin', 1), lit('ยาชาหยอดตา', 5), lit('Methergin', 3), lit('Syntocinon', 5), lit('Succinylcholine', 1), lit('Propofol', 2), lit('Etomidate', 20)] },
         M1: { title: 'อุปกรณ์ห้อง Negative', role: 'M1', exp: false, items: [it('Monitor Neg 1', 1, MON), it('Monitor Neg 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('กระเป๋าออกซิเจน', 2)] },
         M2: { title: 'อุปกรณ์ Resuscitation', role: 'M2', exp: false, items: [it('Monitor 1', 1, MON), it('Monitor 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('Auto Pulse', 1, ['แบตเตอรี่']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('นาฬิกา CPR', 1, ['แบตเตอรี่']), it('กระเป๋าออกซิเจน', 2), it('Tourniquet', 1), it('Syringe pump', 2, ['แบตเตอรี่']), it('Infusion pump', 9, ['แบตเตอรี่']), it('สาย End Tidal CO2', 1)] }
       },
-      narc: [{ n: 'Morphine 10 mg', t: 5, ys: 1 }, { n: 'Pethidine 50 mg', t: 5, ys: 1 }, { n: 'Fentanyl 100 mcg', t: 2, ys: 1 }, { n: 'Ketamine 50 mg', t: 1 }, { n: 'Midazolam 5 mg', t: 4 }, { n: 'rt-PA', t: 2 }, { n: 'TNK', t: 1 }],
+      narc: [{ n: 'Morphine 10 mg', t: 5, ys: 1, e: 1 }, { n: 'Pethidine 50 mg', t: 5, ys: 1, e: 1 }, { n: 'Fentanyl 100 mcg', t: 2, ys: 1, e: 1 }, { n: 'Ketamine 50 mg', t: 1, e: 1 }, { n: 'Midazolam 5 mg', t: 4, e: 1 }, { n: 'rt-PA', t: 2, e: 1 }, { n: 'TNK', t: 1, e: 1 }],
       kpi: [['ผู้ป่วยวิกฤต (ESI 1) ได้รับการดูแลภายใน 4 นาที', 'f'], ['ผู้ป่วย Refer ได้รับการดูแลต่อเนื่องเมื่อถึง รพ.ปลายทาง', 'f'], ['EKG ภายใน 10 นาที ในผู้ป่วยเจ็บหน้าอก', 'f'], ['CT ภายใน 25 นาที ในผู้ป่วย Stroke', 'f'], ['CT ในผู้ป่วย Head injury GCS < 14', 'f'], ['CPR แล้ว ROSC', 'f'], ['ระบุตัวผู้ป่วยผิด', 'c'], ['ให้การรักษาผิดคน', 'c'], ['บาดเจ็บระหว่างส่งต่อ', 'c'], ['ภาวะแทรกซ้อนที่ป้องกันได้', 'c'], ['ความคลาดเคลื่อนทางยา', 'c'], ['ความคลาดเคลื่อนการให้เลือด', 'c'], ['เสียชีวิตที่ป้องกันได้', 'c'], ['กลับมารักษาซ้ำใน 48 ชม.', 'c'], ['ร้องเรียนพฤติกรรมบริการ / ละเมิดสิทธิ', 'c'], ['Over triage', 'c'], ['Under triage', 'c']],
-      form: [
-        ['ช่องทางการเข้ารับบริการ', [['Walk-in case', 1], ['EMS case', 1], ['อุบัติเหตุจราจร'], ['อุบัติเหตุอื่นๆ'], ['Case ที่รับมาจาก OPD', 1]]],
-        ['Refer in แต่ละ รพ.', [['รพ.เกาะพะงัน', 1], ['รพ.เกาะเต่า'], ['รพ.บ้านดอน'], ['รพ.สมุยอินเตอร์'], ['รพ.วัฒนแพทย์'], ['รพ.กรุงเทพสมุย'], ['รพ.ไทยอินเตอร์'], ['รพ.อื่นๆ']]],
-        ['Fast track (STEMI, Stroke, Sepsis)', [['STEMI ทั้งหมด'], ['Primary PCI'], ['Thrombolysis'], ['Stroke ทั้งหมด'], ['rt-PA'], ['TNK'], ['Thrombectomy'], ['Sepsis ทั้งหมด'], ['Sepsis ได้ ATB ภายใน 1 ชม.']]],
-        ['Outcome', [['Admit', 1], ['Refer out', 1], ['Discharge', 1], ['Dead at ER', 1], ['Dead before arrival'], ['ผู้ป่วยค้าง OPD หลัง 20.00 น.'], ['Discharge against medical advice']]],
-        ['ER status ตอนส่งเวร', [['คงค้าง รอ admit'], ['คงค้าง รอ refer out'], ['คงเหลือจาก OPD หลัง 20:00']]]
-      ],
-      thrombectomyTo: ['รพ.วัฒนแพทย์', 'รพ.สุราษฎร์ธานี'],
+      form: defaultForm(),
       temp: { min: 2, max: 8 },
       weights: [3.2, 2.5, 1, 0.5, 0.25],
       hrs: 7,
@@ -87,22 +112,50 @@ var ErCore = (function () {
   // Validate + normalise an admin-edited config. Throws on bad structure.
   function cleanConfig(c) {
     if (!c || typeof c !== 'object') throw err('bad_config', 'ตั้งค่าไม่ถูกต้อง');
+    c = upgrade(JSON.parse(JSON.stringify(c)));
     var out = defaultConfig();
     ['L', 'M1', 'M2'].forEach(function (k) {
       var l = c.lists && c.lists[k]; if (!l) return;
       out.lists[k].title = str(l.title, 80) || out.lists[k].title;
       if (!Array.isArray(l.items)) throw err('bad_config', 'รายการ ' + k + ' ไม่ถูกต้อง');
       out.lists[k].items = l.items.filter(function (x) { return x && str(x.n, 80); }).map(function (x) {
-        return { n: str(x.n, 80), q: num(x.q, 0, 999), sub: (Array.isArray(x.sub) ? x.sub : []).map(function (s) { return str(s, 60); }).filter(Boolean) };
+        var o = { n: str(x.n, 80), q: num(x.q, 0, 999), sub: (Array.isArray(x.sub) ? x.sub : []).map(function (s) { return str(s, 60); }).filter(Boolean) };
+        o.e = Math.round(num(x.e, 0, 10)); // number of Exp date slots
+        return o;
       });
     });
-    if (Array.isArray(c.narc)) out.narc = c.narc.filter(function (x) { return x && str(x.n, 80); }).map(function (x) { var o = { n: str(x.n, 80), t: num(x.t, 0, 999) }; if (x.ys) o.ys = 1; return o; });
+    if (Array.isArray(c.narc)) out.narc = c.narc.filter(function (x) { return x && str(x.n, 80); }).map(function (x) { var o = { n: str(x.n, 80), t: num(x.t, 0, 999) }; if (x.ys) o.ys = 1; o.e = Math.round(num(x.e, 0, 10)); return o; });
+    if (Array.isArray(c.form)) out.form = cleanForm(c.form);
     if (Array.isArray(c.kpi)) out.kpi = c.kpi.filter(function (x) { return x && str(x[0], 120); }).map(function (x) { return [str(x[0], 120), x[1] === 'f' ? 'f' : 'c']; });
     if (Array.isArray(c.weights) && c.weights.length === 5) out.weights = c.weights.map(function (w) { return Math.round(num(w, 0, 24) * 100) / 100; });
     if (c.hrs != null) out.hrs = Math.max(1, num(c.hrs, 1, 12));
     if (c.defaultNurses != null) out.defaultNurses = Math.max(1, num(c.defaultNurses, 1, 50));
     if (c.temp) out.temp = { min: num(c.temp.min, -30, 30), max: num(c.temp.max, -30, 30) };
     return out;
+  }
+  function cleanForm(F) {
+    var ids = {}, names = {};
+    var secs = F.filter(function (x) { return x && str(x.t, 120); }).map(function (x, i) {
+      var id = str(x.id, 20).replace(/[^\w-]/g, '') || ('s' + i);
+      while (ids[id]) id += 'x';
+      ids[id] = 1;
+      return { id: id, t: str(x.t, 120), chk: x.chk ? 1 : 0, items: Array.isArray(x.items) ? x.items : [] };
+    });
+    if (!secs.length) throw err('bad_config', 'สรุปเวรต้องมีอย่างน้อย 1 หัวข้อ');
+    secs.forEach(function (sec) {
+      sec.items = sec.items.filter(function (x) { return x && str(x.n, 120); }).map(function (x) {
+        var o = { n: str(x.n, 120), k: x.k === 's' || x.k === 'o' ? x.k : 'c' };
+        if (names[o.n]) throw err('bad_config', 'ชื่อรายการในสรุปเวรซ้ำกัน: ' + o.n);
+        names[o.n] = 1;
+        if (x.req) o.req = 1;
+        if (o.k === 's') { o.of = str(x.of, 20); if (!ids[o.of] || o.of === sec.id) o.k = 'c', delete o.of; }
+        if (o.k === 'o') { o.opts = (Array.isArray(x.opts) ? x.opts : []).map(function (v) { return str(v, 80); }).filter(Boolean).slice(0, 20); if (!o.opts.length) o.k = 'c', delete o.opts; }
+        if (o.k === 'c' && (x.use === 'nurse' || x.use === 'total')) o.use = x.use;
+        return o;
+      });
+      if (!sec.chk) delete sec.chk;
+    });
+    return secs;
   }
   function str(v, max) { return v == null ? '' : String(v).trim().slice(0, max); }
   function num(v, lo, hi) { var n = Number(v); if (!isFinite(n)) n = lo; return Math.min(hi, Math.max(lo, n)); }
@@ -117,7 +170,7 @@ var ErCore = (function () {
   }
   function userObj(r) { return { email: r[0], name: r[1], nick: r[2], pos: r[3], perm: +r[4] || 0, status: r[5] }; }
   function displayName(u) { return u.nick ? u.name + ' (' + u.nick + ')' : u.name; }
-  function getConfig(store) { return { config: parse(store.getProp('config'), null) || defaultConfig(), version: +store.getProp('version') || 1 }; }
+  function getConfig(store) { return { config: upgrade(parse(store.getProp('config'), null)) || defaultConfig(), version: +store.getProp('version') || 1 }; }
   function audit(store, ctx, u, action, detail) { store.append(T.AUDIT, [ctx.now.toISOString(), u.email, displayName(u), action, detail || '']); }
 
   function requireActive(u) { if (!u || u.status !== 'active') throw err('not_active', 'ยังไม่ได้รับอนุมัติ หรือถูกพักสิทธิ์'); }
@@ -145,7 +198,7 @@ var ErCore = (function () {
     switch (action) {
       case 'me': {
         var res = { email: email, user: u, now: ctx.now.getTime(), current: currentShift(ctx.now), open: openShifts(ctx.now) };
-        if (u && u.status === 'active') { var c = getConfig(store); res.config = c.config; res.version = c.version; }
+        if (u && u.status === 'active') { var c = getConfig(store); res.config = c.config; res.version = c.version; res.team = teamOf(store, res.current.date, res.current.shift); }
         return res;
       }
       case 'register': {
@@ -194,7 +247,7 @@ var ErCore = (function () {
       case 'dashboard': {
         requirePerm(u, PERM.HEAD);
         var days = num(d.days, 1, 92), to = currentShift(ctx.now).date, from = ymd(new Date(Date.parse(to + 'T00:00:00Z') - (days - 1) * 86400000));
-        var map = {};
+        var map = {}, cfgD = getConfig(store).config;
         store.rows(T.RECORDS).forEach(function (r) {
           if (r[1] < from || r[1] > to || (r[4] !== 'E' && r[4] !== 'S')) return;
           var k = r[1] + '|' + r[2]; map[k] = map[k] || { date: r[1], shift: r[2] };
@@ -202,7 +255,7 @@ var ErCore = (function () {
         });
         var out = Object.keys(map).sort().map(function (k) {
           var m = map[k];
-          return { date: m.date, shift: m.shift, esi: m.E && m.E.esi || null, nurses: m.S && m.S.f && m.S.f['จำนวนพยาบาล'] || null };
+          return { date: m.date, shift: m.shift, esi: m.E && m.E.esi || null, nurses: m.S && nursesOf(m.S.f, cfgD) || null };
         });
         return { from: from, to: to, rows: out };
       }
@@ -253,12 +306,16 @@ var ErCore = (function () {
     }
   }
   function countAdmins(store) { return store.rows(T.USERS).filter(function (r) { return +r[4] === PERM.ADMIN && r[5] === 'active'; }).length; }
-  function shiftState(store, date, sh) {
-    var team = {}, latest = {}, exp = {};
+  function teamOf(store, date, sh) {
+    var team = {};
     store.rows(T.ASSIGN).forEach(function (r) { if (r[0] === date && r[1] === sh) team[r[2]] = { email: r[3], name: r[4] }; });
+    return team;
+  }
+  function shiftState(store, date, sh) {
+    var team = teamOf(store, date, sh), latest = {}, exp = {};
     store.rows(T.RECORDS).forEach(function (r) {
       if (r[1] === date && r[2] === sh) latest[r[4]] = { ts: r[0], role: r[3], email: r[5], name: r[6], byAdmin: +r[7] === 1, payload: parse(r[8], {}) };
-      if (r[4] === 'L' || r[4] === 'N') { var pl = parse(r[8], {}); if (pl.exp) exp[r[4]] = pl.exp; } // carry expiry dates forward
+      if (r[4] === 'L' || r[4] === 'M1' || r[4] === 'M2' || r[4] === 'N') { var pl = parse(r[8], {}); if (pl.exp) exp[r[4]] = pl.exp; } // carry expiry dates forward
     });
     return { date: date, shift: sh, team: team, latest: latest, exp: exp };
   }
@@ -274,7 +331,7 @@ var ErCore = (function () {
     SHIFTS: SHIFTS, ROLES: ROLES, PERM: PERM, TABLES: T, HEADERS: HEADERS,
     handle: handle, setup: setup, defaultConfig: defaultConfig, cleanConfig: cleanConfig,
     currentShift: currentShift, openShifts: openShifts, shiftWindow: shiftWindow, shiftById: shiftById,
-    productivity: productivity, ymd: ymd, local: local
+    productivity: productivity, nursesOf: nursesOf, upgrade: upgrade, ymd: ymd, local: local
   };
 })();
 if (typeof module !== 'undefined') module.exports = ErCore;

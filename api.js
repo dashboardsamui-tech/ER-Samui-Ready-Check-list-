@@ -121,6 +121,8 @@ var ErApi = (function () {
 
   return {
     DEMO: DEMO, DEMO_ACCOUNTS: DEMO_ACCOUNTS, CLIENT_ID: CFG.GOOGLE_CLIENT_ID, LS: LS,
+    // wake the Apps Script container while the user is still looking at the screen (cold starts take seconds)
+    warm: function () { if (!DEMO && window.fetch) try { fetch(CFG.API_URL, { mode: 'no-cors', cache: 'no-store' }).catch(function () {}); } catch (e) {} },
     call: call, login: login, logout: logout, hasSession: function () { return !!session; },
     submit: submit, flush: flush, pending: function () { return queue.length; }, onQueue: function (f) { listeners.push(f); },
     resetDemo: function () { LS.del('demo.db'); LS.del('session'); LS.del('queue'); LS.del('work'); demo = null; }

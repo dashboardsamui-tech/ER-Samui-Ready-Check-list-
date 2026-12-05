@@ -50,14 +50,11 @@ function route(req) {
   var email;
   if (action === 'login') {
     email = verifyGoogleToken(req.idToken);
-    var lock0 = LockService.getScriptLock(); lock0.waitLock(10000);
-    try {
-      var store0 = sheetStore();
-      var me = ErCore.handle(store0, { now: now }, email, 'me', {});
-      var hours = me.user && me.user.status === 'active' ? SESSION_HOURS_MAX : SESSION_HOURS_PENDING;
-      me.session = signSession(email, now.getTime() + hours * 3600000);
-      return me;
-    } finally { lock0.releaseLock(); }
+    // read-only: no lock needed, so sign-in never waits behind someone else's save
+    var me = ErCore.handle(sheetStore(), { now: now }, email, 'me', {});
+    var hours = me.user && me.user.status === 'active' ? SESSION_HOURS_MAX : SESSION_HOURS_PENDING;
+    me.session = signSession(email, now.getTime() + hours * 3600000);
+    return me;
   }
   email = verifySession(req.session);
   var writes = { register: 1, claim: 1, submit: 1, setUser: 1, addUser: 1, deleteUser: 1, saveConfig: 1 };
