@@ -1,0 +1,153 @@
+// Run: node tests/core.test.js
+const assert = require('assert');
+const C = require('../core.js');
+
+function memStore() {
+  const t = {}, p = {};
+  return {
+    rows: k => (t[k] = t[k] || []),
+    append: (k, r) => (t[k] = t[k] || []).push(r),
+    setRow: (k, i, r) => { t[k][i] = r; },
+    removeRow: (k, i) => { t[k].splice(i, 1); },
+    getProp: k => (k in p ? p[k] : null),
+    setProp: (k, v) => { p[k] = v; },
+    _t: t
+  };
+}
+// 2026-12-06 10:00 Bangkok = 03:00Z (morning shift D)
+const at = iso => ({ now: new Date(iso) });
+const MORNING = at('2026-12-06T03:00:00Z');
+let pass = 0;
+function test(name, fn) { try { fn(); pass++; console.log('ok  ', name); } catch (e) { console.error('FAIL', name, '\n', e); process.exitCode = 1; } }
+const throwsCode = (fn, code) => assert.throws(fn, e => e.code === code, 'expected ' + code);
+
+test('currentShift picks D/E/N in Bangkok time', () => {
+  assert.deepStrictEqual([C.currentShift(new Date('2026-12-06T03:00:00Z')).shift, C.currentShift(new Date('2026-12-06T10:00:00Z')).shift, C.currentShift(new Date('2026-12-05T18:00:00Z')).shift], ['D', 'E', 'N']);
+  // 01:00 Bangkok on 6 Dec = 18:00Z on 5 Dec -> night shift dated 2026-12-06
+  assert.strictEqual(C.currentShift(new Date('2026-12-05T18:00:00Z')).date, '2026-12-06');
+});
+test('shift windows: E ends at local midnight, N is 00-08', () => {
+  const e = C.shiftWindow('2026-12-06', 'E'), n = C.shiftWindow('2026-12-07', 'N');
+  assert.strictEqual(new Date(e.end).toISOString(), '2026-12-06T17:00:00.000Z');
+  assert.strictEqual(new Date(n.start).toISOString(), '2026-12-06T17:00:00.000Z');
+  assert.strictEqual(new Date(n.end).toISOString(), '2026-12-07T01:00:00.000Z');
+});
+test('openShifts: early start and grace', () => {
+  const ids = iso => C.openShifts(new Date(iso)).map(o => o.date + o.shift).sort();
+  assert.deepStrictEqual(ids('2026-12-06T03:00:00Z'), ['2026-12-06D']);           // 10:00
+  assert.deepStrictEqual(ids('2026-12-06T00:30:00Z'), ['2026-12-06D', '2026-12-06N']); // 07:30, 30 min before morning
+  assert.deepStrictEqual(ids('2026-12-06T09:10:00Z'), ['2026-12-06D', '2026-12-06E']); // 16:10, grace for morning
+  assert.deepStrictEqual(ids('2026-12-06T09:20:00Z'), ['2026-12-06E']);           // 16:20, grace over
+});
+
+function seeded() {
+  const s = memStore(); C.setup(s, MORNING, 'Admin@Gmail.com');
+  return s;
+}
+test('setup seeds config and first admin (lowercased)', () => {
+  const s = seeded();
+  const me = C.handle(s, MORNING, 'admin@gmail.com', 'me');
+  assert.strictEqual(me.user.perm, 2); assert.strictEqual(me.user.status, 'active');
+  assert.ok(me.config.lists.M1.items.length === 7); assert.strictEqual(me.version, 1);
+});
+test('register -> pending -> blocked until approved', () => {
+  const s = seeded();
+  assert.strictEqual(C.handle(s, MORNING, 'new@gmail.com', 'me').user, null);
+  throwsCode(() => C.handle(s, MORNING, 'new@gmail.com', 'register', { name: '' }), 'bad_input');
+  C.handle(s, MORNING, 'new@gmail.com', 'register', { name: 'ธนพร ใจดี', nick: 'ฝ้าย', pos: 'พยาบาลวิชาชีพ' });
+  throwsCode(() => C.handle(s, MORNING, 'new@gmail.com', 'register', { name: 'x' }), 'exists');
+  assert.strictEqual(C.handle(s, MORNING, 'new@gmail.com', 'me').config, undefined);
+  throwsCode(() => C.handle(s, MORNING, 'new@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' }), 'not_active');
+  throwsCode(() => C.handle(s, MORNING, 'new@gmail.com', 'users'), 'not_active');
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'new@gmail.com', status: 'active' });
+  assert.ok(C.handle(s, MORNING, 'new@gmail.com', 'me').config);
+});
+function withStaff() {
+  const s = seeded();
+  C.handle(s, MORNING, 'admin@gmail.com', 'addUser', { email: 'a@gmail.com', name: 'A' });
+  C.handle(s, MORNING, 'admin@gmail.com', 'addUser', { email: 'b@gmail.com', name: 'B', nick: 'บี' });
+  return s;
+}
+test('claim: one person per role, re-claim moves you, closed shift rejected', () => {
+  const s = withStaff();
+  const r = C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M2' });
+  assert.strictEqual(new Date(r.end).toISOString(), '2026-12-06T09:00:00.000Z');
+  throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M2' }), 'taken');
+  C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' });
+  C.handle(s, MORNING, 'b@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M2' });
+  const st = C.handle(s, MORNING, 'a@gmail.com', 'shift', { date: '2026-12-06', shift: 'D' });
+  assert.deepStrictEqual(Object.keys(st.team).sort(), ['M1', 'M2']);
+  assert.strictEqual(st.team.M2.name, 'B (บี)');
+  throwsCode(() => C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'E', role: 'M1' }), 'shift_closed');
+  throwsCode(() => C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'Boss' }), 'bad_role');
+});
+test('submit: latest record wins; closed shift rejected for staff, allowed for admin with audit', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M1', type: 'M1', payload: { chk: { x: 'n' } } });
+  C.handle(s, at('2026-12-06T04:00:00Z'), 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M1', type: 'M1', payload: { chk: { x: 'y' } } });
+  let st = C.handle(s, MORNING, 'a@gmail.com', 'shift', { date: '2026-12-06', shift: 'D' });
+  assert.strictEqual(st.latest.M1.payload.chk.x, 'y');
+  const late = at('2026-12-06T09:30:00Z');
+  throwsCode(() => C.handle(s, late, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M1', type: 'M1', payload: {} }), 'shift_closed');
+  throwsCode(() => C.handle(s, late, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M1', type: 'M1', byAdmin: true, payload: {} }), 'forbidden');
+  C.handle(s, late, 'admin@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M1', type: 'M1', byAdmin: true, payload: { chk: { x: 'n' } } });
+  st = C.handle(s, late, 'a@gmail.com', 'shift', { date: '2026-12-06', shift: 'D' });
+  assert.strictEqual(st.latest.M1.byAdmin, true);
+  assert.ok(C.handle(s, late, 'admin@gmail.com', 'audit').items.some(i => i.action === 'admin_edit'));
+  throwsCode(() => C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', type: 'ZZ' }), 'bad_type');
+});
+test('admin user management: perms, suspend, delete, last-admin guard', () => {
+  const s = withStaff();
+  throwsCode(() => C.handle(s, MORNING, 'a@gmail.com', 'setUser', { email: 'b@gmail.com', perm: 2 }), 'forbidden');
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', perm: 1 });
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'b@gmail.com', status: 'suspended' });
+  throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'config'), 'not_active');
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'admin@gmail.com', perm: 0 }), 'last_admin');
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'deleteUser', { email: 'admin@gmail.com' }), 'self');
+  C.handle(s, MORNING, 'admin@gmail.com', 'deleteUser', { email: 'b@gmail.com' });
+  assert.deepStrictEqual(C.handle(s, MORNING, 'admin@gmail.com', 'users').users.map(u => u.email), ['admin@gmail.com', 'a@gmail.com']);
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'addUser', { email: 'nope', name: 'x' }), 'bad_input');
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'addUser', { email: 'a@gmail.com', name: 'x' }), 'exists');
+  // head can see dashboard, staff cannot
+  C.handle(s, MORNING, 'a@gmail.com', 'dashboard', { days: 7 });
+  C.handle(s, MORNING, 'admin@gmail.com', 'addUser', { email: 'c@gmail.com', name: 'C' });
+  throwsCode(() => C.handle(s, MORNING, 'c@gmail.com', 'dashboard', {}), 'forbidden');
+});
+test('saveConfig: validates, bumps version, strips junk', () => {
+  const s = withStaff();
+  const cfg = C.defaultConfig();
+  cfg.lists.M1.items.push({ n: '  เครื่องวัดไข้  ', q: '3', sub: ['แบตเตอรี่', ''], evil: '<script>' });
+  cfg.lists.M1.items.push({ n: '' });
+  cfg.narc[3].ys = 1; cfg.weights = [3, 2, 1, 0.5, 0.2]; cfg.kpi.push(['ใหม่', 'zzz']);
+  throwsCode(() => C.handle(s, MORNING, 'a@gmail.com', 'saveConfig', { config: cfg }), 'forbidden');
+  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: cfg });
+  assert.strictEqual(r.version, 2);
+  const it = r.config.lists.M1.items;
+  assert.strictEqual(it.length, 8); assert.deepStrictEqual(it[7], { n: 'เครื่องวัดไข้', q: 3, sub: ['แบตเตอรี่'] });
+  assert.strictEqual(r.config.narc[3].ys, 1); assert.strictEqual(r.config.kpi.slice(-1)[0][1], 'c');
+  assert.strictEqual(C.handle(s, MORNING, 'a@gmail.com', 'config').version, 2);
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: { lists: { M1: { items: 'x' } } } }), 'bad_config');
+});
+test('dashboard returns latest ESI + nurses per shift, productivity math', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', perm: 1 });
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M3', type: 'E', payload: { esi: [1, 1, 1, 1, 1] } });
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M3', type: 'E', payload: { esi: [1, 4, 14, 11, 4] } });
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'Inchart', type: 'S', payload: { f: { 'จำนวนพยาบาล': 5 } } });
+  const d = C.handle(s, MORNING, 'a@gmail.com', 'dashboard', { days: 7 });
+  assert.strictEqual(d.rows.length, 1); assert.deepStrictEqual(d.rows[0].esi, [1, 4, 14, 11, 4]); assert.strictEqual(d.rows[0].nurses, 5);
+  const p = C.productivity(d.rows[0].esi, d.rows[0].nurses, C.defaultConfig());
+  assert.strictEqual(p.hours.toFixed(2), '33.70'); assert.strictEqual(Math.round(p.pct), 96); assert.strictEqual(p.need, 5);
+});
+test('no email -> no_auth; unknown action', () => {
+  const s = seeded();
+  throwsCode(() => C.handle(s, MORNING, '', 'me'), 'no_auth');
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'dropTables'), 'bad_action');
+});
+test('expiry dates carry over to later shifts', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'Leader', type: 'L', payload: { exp: { RI: '2027-01-01' } } });
+  const st = C.handle(s, MORNING, 'a@gmail.com', 'shift', { date: '2026-12-06', shift: 'E' });
+  assert.deepStrictEqual(st.exp.L, { RI: '2027-01-01' });
+});
+console.log(`\n${pass} passed`);

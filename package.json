@@ -1,0 +1,8 @@
+{
+  "name": "er-ready",
+  "private": true,
+  "scripts": {
+    "test": "node tests/core.test.js && node scripts/check-sync.js",
+    "sync": "cp core.js apps-script/Core.gs"
+  }
+}
