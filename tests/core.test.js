@@ -50,6 +50,15 @@ test('setup seeds config and first admin (lowercased)', () => {
   assert.strictEqual(me.user.perm, 2); assert.strictEqual(me.user.status, 'active');
   assert.ok(me.config.lists.M1.items.length === 7); assert.strictEqual(me.version, 1);
 });
+test('setup run again promotes an admin who registered first', () => {
+  const s = memStore(); C.setup(s, MORNING, '');
+  C.handle(s, MORNING, 'boss@gmail.com', 'register', { name: 'หัวหน้า' });
+  assert.strictEqual(C.handle(s, MORNING, 'boss@gmail.com', 'me').user.status, 'pending');
+  C.setup(s, MORNING, 'Boss@gmail.com');
+  const u = C.handle(s, MORNING, 'boss@gmail.com', 'me').user;
+  assert.strictEqual(u.perm, 2); assert.strictEqual(u.status, 'active'); assert.strictEqual(u.name, 'หัวหน้า');
+  assert.strictEqual(s.rows('Users').length, 1);
+});
 test('register -> pending -> blocked until approved', () => {
   const s = seeded();
   assert.strictEqual(C.handle(s, MORNING, 'new@gmail.com', 'me').user, null);

@@ -127,7 +127,10 @@ var ErCore = (function () {
   function setup(store, ctx, adminEmail) {
     if (!store.getProp('config')) { store.setProp('config', json(defaultConfig())); store.setProp('version', '1'); }
     adminEmail = String(adminEmail || '').toLowerCase().trim();
-    if (adminEmail && !findUser(store, adminEmail)) store.append(T.USERS, [adminEmail, 'ผู้ดูแลระบบ', '', 'พยาบาลวิชาชีพ', PERM.ADMIN, 'active', ctx.now.toISOString()]);
+    if (!adminEmail) return true;
+    var f = findUser(store, adminEmail);
+    if (!f) store.append(T.USERS, [adminEmail, 'ผู้ดูแลระบบ', '', 'พยาบาลวิชาชีพ', PERM.ADMIN, 'active', ctx.now.toISOString()]);
+    else { var r = f.row.slice(); r[4] = PERM.ADMIN; r[5] = 'active'; store.setRow(T.USERS, f.i, r); } // run setup() again to promote an account that registered first
     return true;
   }
 
