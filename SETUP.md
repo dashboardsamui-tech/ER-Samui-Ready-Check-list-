@@ -1,4 +1,4 @@
-# ติดตั้ง ER Ready (ฟรีทั้งหมด ใช้เวลาประมาณ 30–40 นาที ทำครั้งเดียว)
+# ติดตั้ง ER Samui Daily Check (ฟรีทั้งหมด ใช้เวลาประมาณ 30–40 นาที ทำครั้งเดียว)
 
 ระบบมี 2 ส่วน
 
@@ -13,7 +13,7 @@
 
 ## ขั้นที่ 1 สร้าง Google Sheet และใส่โค้ดหลังบ้าน
 
-1. เปิด https://sheets.new ตั้งชื่อเช่น `ER Ready – ข้อมูล`
+1. เปิด https://sheets.new ตั้งชื่อเช่น `ER Samui Daily Check – ข้อมูล`
 2. เมนู **ส่วนขยาย (Extensions) › Apps Script**
 3. ในไฟล์ `Code.gs` ที่มีอยู่ ลบโค้ดทั้งหมด แล้ววางเนื้อหาจากไฟล์ `apps-script/Code.gs`
 4. กด **+ › Script** ตั้งชื่อ `Core` แล้ววางเนื้อหาจาก `apps-script/Core.gs`
@@ -25,7 +25,7 @@
 1. เปิด https://console.cloud.google.com แล้วสร้าง Project ใหม่ เช่น `er-ready`
 2. เมนู **APIs & Services › OAuth consent screen** (หรือ Google Auth Platform › Branding)
    * User type: **External**
-   * App name: `ER Ready` · User support email และ Developer contact: อีเมลของคุณ
+   * App name: `ER Samui Daily Check` · User support email และ Developer contact: อีเมลของคุณ
    * ไม่ต้องเพิ่ม scope ใดๆ
    * ที่ **Audience** กด **Publish app** ให้เป็น *In production* (ถ้าค้างไว้ที่ Testing จะเข้าได้เฉพาะอีเมลที่เพิ่มเป็น test user)
 3. เมนู **Credentials › Create credentials › OAuth client ID**
@@ -70,7 +70,7 @@
 1. เข้าสู่ระบบด้วย Gmail ที่ตั้งเป็น `ADMIN_EMAIL` จะเข้าเป็น Admin ได้ทันที
 2. ให้เพื่อนในทีมเปิดลิงก์เดียวกัน › เข้าสู่ระบบด้วย Gmail ของตัวเอง › กรอกชื่อ › ส่งคำขอ
 3. Admin เปิด **Admin › ผู้ใช้และสิทธิ์** › กดอนุมัติ › เพื่อนกด "ตรวจสอบอีกครั้ง"
-4. บนมือถือ กดเมนูของเบราว์เซอร์ › **เพิ่มลงในหน้าจอหลัก (Add to Home Screen)** จะได้ไอคอน ER Ready เหมือนแอป
+4. บนมือถือ กดเมนูของเบราว์เซอร์ › **เพิ่มลงในหน้าจอหลัก (Add to Home Screen)** จะได้ไอคอน ER Daily Check เหมือนแอป
 
 ---
 

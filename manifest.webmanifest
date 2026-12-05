@@ -1,10 +1,10 @@
 {
-  "name": "ER Ready – เช็คความพร้อมใช้ ER",
-  "short_name": "ER Ready",
+  "name": "ER Samui Daily Check",
+  "short_name": "ER Daily Check",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#eef1f4",
+  "background_color": "#f1f6fc",
   "theme_color": "#1565c0",
   "lang": "th",
   "icons": [
