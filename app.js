@@ -332,7 +332,7 @@
     var h = '';
     if (st.scr === 'boot') h = '<div class="hero"><h2>ER Ready</h2><p><span class="spin"></span></p></div>';
     else if (st.scr === 'login') {
-      h = '<div class="hero"><svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="14" fill="#fff"/><path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="#d7263d"/></svg><h2>ER Ready</h2><p>เช็คความพร้อมใช้ และสรุปเวร<br>งานอุบัติเหตุและฉุกเฉิน โรงพยาบาลเกาะสมุย</p></div>' + chrome() + '<div class="body narrow"><div class="card">' +
+      h = '<div class="hero"><svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="14" fill="#fff"/><path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="#1565c0"/></svg><h2>ER Ready</h2><p>เช็คความพร้อมใช้ และสรุปเวร<br>งานอุบัติเหตุและฉุกเฉิน โรงพยาบาลเกาะสมุย</p></div>' + chrome() + '<div class="body narrow"><div class="card">' +
         (st.busy ? '<p style="text-align:center"><span class="spin"></span> กำลังเข้าสู่ระบบ…</p>' : !API.DEMO && IN_APP ? inAppNotice() : API.DEMO ? '<h3>เลือกบัญชีทดลอง</h3>' + API.DEMO_ACCOUNTS.map(function (a) { return '<button class="acct" data-demo="' + esc(a.e) + '"><span class="av">' + esc(a.label[0]) + '</span><span><b>' + esc(a.label) + '</b><br><small>' + esc(a.e) + '</small></span><span></span></button>'; }).join('') : '<div id="gbtn"></div>') +
         '<p class="tag" style="margin:10px 0 0">ใช้ Gmail ของตัวเองได้ ครั้งแรกต้องสมัครและรอหัวหน้าหน่วยอนุมัติ</p></div></div>';
     }
