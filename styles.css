@@ -144,3 +144,6 @@ svg.tc .ln{fill:none;stroke:var(--c1);stroke-width:2;stroke-linejoin:round;strok
 .exp.need input{border-color:var(--warn);border-width:2px}.exp{flex-wrap:wrap}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .lerr{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--redbg);color:var(--red);font-size:14px;overflow-wrap:anywhere}
+
+.upos{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut,#5b6b7f);margin:6px 0}.upos select{flex:1;max-width:260px;padding:6px 8px;min-height:0}
+.chip.lock{cursor:default;opacity:.85;display:inline-flex;align-items:center}

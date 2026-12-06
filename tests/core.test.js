@@ -270,4 +270,18 @@ test('M1/M2 equipment: grouped defaults and migration of saved lists', () => {
   assert.ok(u.lists.M2.items.some(x => x.n === 'LMA')); assert.strictEqual(u.eqv, 2);
   u.lists.M2.items = u.lists.M2.items.slice(0, 1); const again = C.upgrade(C.cleanConfig(u)); assert.strictEqual(again.lists.M2.items.length, 1); // Admin removals stick
 });
+test('positions: admin edits list, renames follow users; many rights per user', () => {
+  const s = withStaff();
+  assert.ok(C.handle(s, MORNING, 'new@gmail.com', 'me').positions.includes('Paramedic'));
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', pos: 'พยาบาลเทคนิค', rights: ['head', 'quality', 'admin'] });
+  let a = C.handle(s, MORNING, 'admin@gmail.com', 'users').users.find(u => u.email === 'a@gmail.com');
+  assert.strictEqual(a.pos, 'พยาบาลเทคนิค'); assert.deepStrictEqual(a.rights, ['head', 'quality', 'admin']);
+  const c = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
+  c.positions = ['พยาบาลวิชาชีพ', 'พยาบาล PN', 'พยาบาล PN', ' ', 'EMT'];
+  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c, renamePos: { 'พยาบาลเทคนิค': 'พยาบาล PN' } });
+  assert.deepStrictEqual(r.config.positions, ['พยาบาลวิชาชีพ', 'พยาบาล PN', 'EMT']);
+  a = C.handle(s, MORNING, 'admin@gmail.com', 'users').users.find(u => u.email === 'a@gmail.com');
+  assert.strictEqual(a.pos, 'พยาบาล PN');
+  throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'setUser', { email: 'a@gmail.com', pos: 'x' }), 'forbidden');
+});
 console.log(`\n${pass} passed`);

@@ -15,6 +15,7 @@ var ErCore = (function () {
   var PERM = { STAFF: 0, HEAD: 1, ADMIN: 2 }; // levels derived from the rights a user holds
   // Rights a user can hold (several at once). shared = a ward computer account: whoever uses it picks their own name.
   var RIGHTS = ['head', 'quality', 'admin', 'shared'];
+  var DEFAULT_POS = ['พยาบาลวิชาชีพ', 'พยาบาลเทคนิค', 'Paramedic', 'AEMT', 'ผู้ช่วยเหลือคนไข้'];
   var SHARED_OK = { me: 1, pickList: 1, actAs: 1 };
   var T = { USERS: 'Users', ASSIGN: 'Assign', RECORDS: 'Records', AUDIT: 'Audit', CONFIG: 'Config' };
   var HEADERS = {
@@ -124,6 +125,7 @@ var ErCore = (function () {
     if (c.lists) { var LB = { L: ['ครบ', 'ไม่ครบ'], MD: ['ครบ', 'ไม่ครบ'], M1: ['พร้อม', 'ไม่พร้อม'], M2: ['พร้อม', 'ไม่พร้อม'] };
       Object.keys(LB).forEach(function (k) { var l = c.lists[k]; if (l && !l.yes) l.yes = LB[k][0]; if (l && !l.no) l.no = LB[k][1]; }); }
     if (!Array.isArray(c.expDays)) c.expDays = [1, 15];
+    if (!Array.isArray(c.positions)) c.positions = DEFAULT_POS.slice();
     var FIX = { 'Ticagrelor 75 mg/tab': 'Ticagrelor 90 mg', 'Nitroglycerin 50 mg/ml': 'Nitroglycerin 50 mg/10 ml', 'Phenytoin 250 mg/ml': 'Phenytoin 250 mg/5 ml', 'Naloxone 400 mg/1 ml': 'Naloxone 0.4 mg/ml' }; // strengths confirmed by the ward
     if (c.lists && c.lists.MD) c.lists.MD.items.forEach(function (x) { if (FIX[x.n]) x.n = FIX[x.n]; });
     (c.narc || []).forEach(function (x) { if (x.e == null) x.e = 1; });
@@ -160,6 +162,7 @@ var ErCore = (function () {
       form: defaultForm(),
       temp: { min: 2, max: 8 },
       eqv: 2,
+      positions: DEFAULT_POS.slice(), // staff positions, Admin can add/rename/delete
       expDays: [1, 15], // days of the month when every Exp date must be re-entered
       weights: [3.2, 2.5, 1, 0.5, 0.25],
       hrs: 7,
@@ -192,6 +195,7 @@ var ErCore = (function () {
     if (c.defaultNurses != null) out.defaultNurses = Math.max(1, num(c.defaultNurses, 1, 50));
     if (Array.isArray(c.expDays)) out.expDays = c.expDays.map(function (v) { return Math.round(num(v, 1, 31)); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
     if (c.temp) out.temp = { min: num(c.temp.min, -30, 30), max: num(c.temp.max, -30, 30) };
+    if (Array.isArray(c.positions)) { var pp = c.positions.map(function (x) { return str(x, 40); }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }); if (pp.length) out.positions = pp; }
     return out;
   }
   function cleanForm(F) {
@@ -277,6 +281,7 @@ var ErCore = (function () {
       case 'me': {
         var res = { email: email, user: u, now: ctx.now.getTime(), current: currentShift(ctx.now), open: openShifts(ctx.now) };
         if (ctx.via) res.via = ctx.via;
+        res.positions = (getConfig(store).config.positions || DEFAULT_POS).slice(); // for the sign-up form
         if (u && u.status === 'active' && !(u.shared && !ctx.via)) { var c = getConfig(store); res.config = c.config; res.version = c.version; res.team = teamOf(store, res.current.date, res.current.shift); }
         return res;
       }
@@ -356,7 +361,7 @@ var ErCore = (function () {
       }
 
       // ----- admin -----
-      // ----- reports (หัวหน้าหน่วย / งานคุณภาพ / Admin) -----
+      // ----- reports (หัวหน้างาน / งานคุณภาพ / Admin) -----
       case 'report': {
         requirePerm(u, PERM.HEAD);
         var to2 = /^\d{4}-\d{2}-\d{2}$/.test(d.to) ? d.to : currentShift(ctx.now).date;
@@ -380,6 +385,7 @@ var ErCore = (function () {
         var wasAdmin = parseRights(r[4]).indexOf('admin') >= 0 && r[5] === 'active';
         if (Array.isArray(d.rights)) { r[4] = parseRights(d.rights.join(',')).join(','); what.push('สิทธิ์=' + (r[4] ? rightsLabel(r[4]) : 'เจ้าหน้าที่')); }
         else if (d.perm != null) { r[4] = parseRights(num(d.perm, 0, 2)).join(','); what.push('สิทธิ์=' + (r[4] ? rightsLabel(r[4]) : 'เจ้าหน้าที่')); }
+        if (d.pos != null) { r[3] = str(d.pos, 40); what.push('ตำแหน่ง=' + r[3]); }
         if (d.status) { if (['active', 'suspended', 'pending'].indexOf(d.status) < 0) throw err('bad_input'); r[5] = d.status; what.push('สถานะ=' + d.status); }
         var isAdmin = parseRights(r[4]).indexOf('admin') >= 0 && r[5] === 'active';
         if (wasAdmin && !isAdmin && countAdmins(store) <= 1) throw err('last_admin', 'ต้องมี Admin อย่างน้อย 1 คน');
@@ -408,7 +414,10 @@ var ErCore = (function () {
         requirePerm(u, PERM.ADMIN);
         var cfg = cleanConfig(d.config), v = (+store.getProp('version') || 1) + 1;
         store.setProp('config', json(cfg)); store.setProp('version', String(v));
-        audit(store, ctx, u, 'save_config', str(d.note, 200) || ('v' + v));
+        var ren = d.renamePos && typeof d.renamePos === 'object' ? d.renamePos : {}, nRen = 0; // renamed positions follow to every user
+        Object.keys(ren).forEach(function (o) { var nn = str(ren[o], 40); if (!nn || nn === o) return;
+          store.rows(T.USERS).forEach(function (r, i) { if (r[3] === o) { var rr = r.slice(); rr[3] = nn; store.setRow(T.USERS, i, rr); nRen++; } }); });
+        audit(store, ctx, u, 'save_config', (str(d.note, 200) || ('v' + v)) + (nRen ? ' · เปลี่ยนตำแหน่งผู้ใช้ ' + nRen + ' คน' : ''));
         return { ok: true, version: v, config: cfg };
       }
       case 'audit': {
@@ -420,7 +429,7 @@ var ErCore = (function () {
     }
   }
   function countAdmins(store) { return store.rows(T.USERS).filter(function (r) { return parseRights(r[4]).indexOf('admin') >= 0 && r[5] === 'active'; }).length; }
-  var RIGHT_N = { head: 'หัวหน้าหน่วย', quality: 'งานคุณภาพ', admin: 'Admin', shared: 'บัญชีกลาง' };
+  var RIGHT_N = { head: 'หัวหน้างาน', quality: 'งานคุณภาพ', admin: 'Admin', shared: 'บัญชีกลาง' };
   function rightsLabel(v) { return parseRights(v).map(function (x) { return RIGHT_N[x]; }).join(' + '); }
   function teamOf(store, date, sh) {
     var team = {};
