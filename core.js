@@ -283,14 +283,14 @@ var ErCore = (function () {
       // ----- shared ward account: pick who is using it -----
       case 'pickList': {
         if (!sharedEmail) throw err('forbidden', 'ใช้ได้เฉพาะบัญชีกลาง');
-        return { users: store.rows(T.USERS).map(userObj).filter(function (x) { return x.status === 'active' && !x.shared; })
+        return { users: store.rows(T.USERS).map(userObj).filter(function (x) { return x.status === 'active' && !x.shared && (x.rights || []).indexOf('admin') < 0; }) // Admins sign in with their own Gmail
           .map(function (x) { return { email: x.email, name: x.name, nick: x.nick, pos: x.pos }; })
           .sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; }) };
       }
       case 'actAs': {
         if (!sharedEmail) throw err('forbidden', 'ใช้ได้เฉพาะบัญชีกลาง');
         var te = String(d.email || '').toLowerCase(), tf = findUser(store, te), tu = tf ? userObj(tf.row) : null;
-        if (!tu || tu.status !== 'active' || tu.shared) throw err('not_found', 'ไม่พบชื่อนี้ หรือยังไม่ได้รับอนุมัติ');
+        if (!tu || tu.status !== 'active' || tu.shared || tu.rights.indexOf('admin') >= 0) throw err('not_found', 'ไม่พบชื่อนี้ หรือยังไม่ได้รับอนุมัติ');
         var me2 = handle(store, { now: ctx.now, via: sharedEmail }, te, 'me', {});
         audit(store, ctx, tu, 'shared_login', 'เข้าใช้ผ่านบัญชีกลาง ' + sharedEmail);
         me2.as = te;

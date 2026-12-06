@@ -225,7 +225,8 @@ test('shared ward account: pick a name, staff rights only, records under that pe
   assert.strictEqual(me.user.shared, true); assert.strictEqual(me.config, undefined);
   throwsCode(() => C.handle(s, MORNING, 'ward@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' }), 'pick_user');
   const list = C.handle(s, MORNING, 'ward@gmail.com', 'pickList').users.map(u => u.email);
-  assert.ok(list.includes('a@gmail.com') && !list.includes('ward@gmail.com'));
+  assert.ok(list.includes('a@gmail.com') && !list.includes('ward@gmail.com') && !list.includes('admin@gmail.com'));
+  throwsCode(() => C.handle(s, MORNING, 'ward@gmail.com', 'actAs', { email: 'admin@gmail.com' }), 'not_found');
   const as = C.handle(s, MORNING, 'ward@gmail.com', 'actAs', { email: 'a@gmail.com' });
   assert.strictEqual(as.as, 'a@gmail.com'); assert.strictEqual(as.user.perm, 0); assert.strictEqual(as.via, 'ward@gmail.com');
   const ctx = { now: MORNING.now, via: 'ward@gmail.com' };

@@ -83,7 +83,7 @@
       $('#ovt').textContent = title; $('#ovm').textContent = msg || 'ระบบออกจากระบบให้อัตโนมัติ ข้อมูลที่บันทึกไว้ถูกส่งแล้ว ไม่มีการค้างในระบบ';
       $('#ov').classList.add('on'); render();
     };
-    if (w && !w.adm) { Object.keys(st.dirty).forEach(function (t) { if (st.dirty[t]) sendType(t, true); }); }
+    if (w && !w.adm) { Object.keys(st.dirty).forEach(function (t) { if (st.dirty[t]) { draft(t).dr = 1; sendType(t, true); } }); }
     finish();
   }
 
@@ -106,6 +106,7 @@
   function draft(t) {
     if (st.drafts[t]) return st.drafts[t];
     var saved = LS.get(dkey(t), null), latest = st.sh && st.sh.latest[t], prevExp = st.sh && st.sh.exp && st.sh.exp[t];
+    if (saved && latest && (+latest.payload._t || 0) > (+saved._t || 0)) saved = null; // someone continued on another device
     var d = saved || (latest ? clone(latest.payload) : null);
     if (!d) {
       if (CL.indexOf(t) >= 0) d = { chk: {}, note: {}, exp: clone(prevExp || {}) };
@@ -121,8 +122,8 @@
     if (prevExp && !d.reExp && (CL.indexOf(t) >= 0 || t === 'N')) Object.keys(prevExp).forEach(function (k) { if (!d.exp[k] && prevExp[k]) d.exp[k] = prevExp[k]; }); // Exp dates stay until someone changes them
     return (st.drafts[t] = d);
   }
-  function touch(t) { st.dirty[t] = 1; LS.set(dkey(t), st.drafts[t]); }
-  function sendDirty() { var w = st.work; if (w && !w.adm) Object.keys(st.dirty).forEach(function (t) { if (st.dirty[t]) sendType(t, true); }); }
+  function touch(t) { st.dirty[t] = 1; st.drafts[t]._t = Date.now(); LS.set(dkey(t), st.drafts[t]); }
+  function sendDirty() { var w = st.work; if (w && !w.adm) Object.keys(st.dirty).forEach(function (t) { if (st.dirty[t]) { draft(t).dr = 1; sendType(t, true); } }); }
   function backToAssign() { sendDirty(); st.work = null; st.sh = null; LS.del('work'); st.scr = 'assign'; st.pick = null; loadTeam(); render(); }
   function sendType(t, silent) {
     var w = st.work, d = draft(t);
@@ -221,12 +222,12 @@
     var sh = st.sh || { team: {}, latest: {} }, L = sh.latest, night = st.work.shift === 'N';
     var pr = function (t) { var x = L[t]; return x ? progOf(t, x.payload) : null; };
     var who = function (r) { return sh.team[r] ? sh.team[r].name : 'ยังไม่มีคนรับ'; };
-    var rows = [['Leader', pr('L'), who('Leader') + (L.T && L.T.payload.temp != null ? ' · ตู้เย็น ' + L.T.payload.temp.toFixed(1) + ' °C' : '')], ['M1', pr('M1'), night ? 'ตรวจโดย Leader (เวรดึก)' : who('M1')], ['M2', pr('M2'), who('M2')], ['M2 ยา', pr('MD'), who('M2')], ['M3', null, who('M3') + (L.E ? ' · ผู้ป่วย ' + L.E.payload.esi.reduce(function (a, b) { return a + b; }, 0) + ' ราย' : '')]];
+    var rows = [['Leader', pr('L'), who('Leader') + (L.T && L.T.payload.temp != null ? ' · ตู้เย็น ' + L.T.payload.temp.toFixed(1) + ' °C' : ''), L.L && L.L.payload.dr], ['M1', pr('M1'), night ? 'ตรวจโดย Leader (เวรดึก)' : who('M1'), L.M1 && L.M1.payload.dr], ['M2', pr('M2'), who('M2'), L.M2 && L.M2.payload.dr], ['M2 ยา', pr('MD'), who('M2'), L.MD && L.MD.payload.dr], ['M3', null, who('M3') + (L.E ? ' · ผู้ป่วย ' + L.E.payload.esi.reduce(function (a, b) { return a + b; }, 0) + ' ราย' : '')]];
     var nr = [];
     CL.forEach(function (t) { if (!L[t]) return; var p = L[t].payload; Object.keys(p.chk || {}).forEach(function (k) { if (p.chk[k] === 'n') nr.push([k.replace('>', ' › '), p.note && p.note[k]]); }); });
     var nd = draft('N');
     return '<div class="card"><div class="sec"><h3 style="margin:0">สถานะการเช็คของเวร</h3><button class="btn sm ghost" data-act="refresh">รีเฟรช</button></div>' +
-      rows.map(function (r) { return '<div class="row"><div class="nm">' + r[0] + '<br><span class="q">' + esc(r[2]) + '</span></div><div>' + (r[1] ? (r[1][0] === r[1][1] ? '<span class="pill ok">ครบ ' + r[1][1] + '</span>' : '<span class="pill w">' + r[1][0] + '/' + r[1][1] + '</span>') : (r[0] !== 'M3' ? '<span class="pill bad">ยังไม่ส่ง</span>' : '')) + '</div></div>'; }).join('') + '</div>' +
+      rows.map(function (r) { return '<div class="row"><div class="nm">' + r[0] + '<br><span class="q">' + esc(r[2]) + '</span></div><div>' + (r[1] ? (r[3] ? '<span class="pill w">ร่าง ' + r[1][0] + '/' + r[1][1] + '</span>' : r[1][0] === r[1][1] ? '<span class="pill ok">ครบ ' + r[1][1] + '</span>' : '<span class="pill w">' + r[1][0] + '/' + r[1][1] + '</span>') : (r[0] !== 'M3' ? '<span class="pill bad">ยังไม่ส่ง</span>' : '')) + '</div></div>'; }).join('') + '</div>' +
       '<div class="card"><h3>ไม่พร้อมใช้ (' + nr.length + ')</h3>' + (nr.length ? nr.map(function (n) { return '<div class="row"><div class="nm">' + esc(n[0]) + (n[1] ? '<br><span class="q">' + esc(n[1]) + '</span>' : '') + '</div><span class="pill bad">ไม่พร้อม</span></div>'; }).join('') : '<p class="tag">ไม่มี</p>') + '</div>' +
       '<div class="card"><h3>ยาเสพติด</h3><p style="margin:0">' + st.cfg.narc.filter(function (x) { return narcOk(x, nd); }).length + '/' + st.cfg.narc.length + ' ตรงกัน</p></div>';
   }
@@ -425,7 +426,8 @@
     A.withE = A.slots.filter(function (s) { return s.esi; });
     return A;
   }
-  function histResult(h) {
+  function histResult(h) { var r = histResult0(h); if (h.r.p && h.r.p.dr) r = ['w', 'ร่าง · ' + r[1]]; return r; }
+  function histResult0(h) {
     var p = h.r.p, k = h.k;
     if (CL.indexOf(k) >= 0) { var keys = listKeys(k), y = keys.filter(function (x) { return p.chk && p.chk[x] === 'y'; }).length, n = Object.keys(p.chk || {}).filter(function (x) { return p.chk[x] === 'n'; }).length;
       return [n ? 'bad' : y >= keys.length ? 'ok' : 'w', n ? lab(k, 'no') + ' ' + n + ' รายการ' : lab(k, 'yes') + ' ' + y + '/' + keys.length]; }
@@ -656,10 +658,11 @@
     var types = typesOfTab(T), last = st.tab === L.length - 1;
     var head = topbar(esc(w.role) + ' · ' + SH[w.shift].name, esc(name(st.me.user)) + ' · ' + thDate(w.date) + ' ' + SHIFT_T[w.shift],
       w.adm ? '<button class="btn sm ghost tb" data-act="toadmin">‹ กลับ Admin</button>' : '<div style="text-align:right"><span class="timer" id="tm">--:--:--</span><div class="tbs"><button class="btn sm ghost tb" data-act="backassign">‹ กลับ</button><button class="btn sm ghost tb" data-act="logout">ออก</button></div></div>');
-    var foot = types.length ? '<button class="btn" data-act="save">' + (T.k === 'S' ? 'ส่งสรุปเวร' : last ? 'บันทึกและส่ง' : 'บันทึก แล้วไปต่อ') + '</button>' : (last ? '' : '<button class="btn ghost" data-act="next">ถัดไป</button>');
+    var isDr = types.some(function (t) { return draft(t).dr; }), saveL = (T.k === 'S' ? 'ส่งสรุปเวร' : last ? 'บันทึกและส่ง' : 'บันทึก แล้วไปต่อ');
+    var foot = types.length ? (w.adm ? '' : '<button class="btn ghost dr" data-act="savedraft">บันทึกร่าง</button>') + '<button class="btn" data-act="save">' + saveL + '</button>' : (last ? '' : '<button class="btn ghost" data-act="next">ถัดไป</button>');
     return head + (w.adm ? '<div class="admbar">โหมด Admin: แก้ไขแทน ' + esc(w.role) + ' · บันทึกในประวัติ <button class="btn sm ghost" data-act="toadmin">กลับ Admin</button></div>' : '') + chrome() +
       (L.length > 1 ? '<div class="tabs">' + L.map(function (x, i) { return '<button class="' + (i === st.tab ? 'on' : '') + '" data-tab="' + i + '">' + esc(x.l) + tabBadge(x) + '</button>'; }).join('') + '</div>' : '') +
-      '<div class="body cols">' + body + '</div>' + (foot ? '<div class="foot">' + foot + '</div>' : '');
+      '<div class="body cols">' + (isDr ? '<div class="card drnote">📝 หน้านี้ยังเป็น<b>ร่าง</b> ทำต่อได้เลย เสร็จแล้วกด "' + saveL + '"</div>' : '') + body + '</div>' + (foot ? '<div class="foot">' + foot + '</div>' : '');
   }
   function tick() {
     var e = $('#tm'), w = st.work; if (!w || w.adm) return;
@@ -726,12 +729,17 @@
     if (act === 'pullm3') { var dm = draft('S'), ti = formItem('total'); if (!ti) return; dm.f[ti.n] = st.sh.latest.E.payload.esi.reduce(function (a, b) { return a + b; }, 0); touch('S'); render.keep = true; return render(); }
     if (act === 'refresh') { return API.call('shift', { date: w.date, shift: w.shift }).then(function (sh) { st.sh = sh; toast('อัปเดตแล้ว'); render(); }, fail); }
     if (act === 'next') { st.tab++; return render(); }
+    if (act === 'savedraft') {
+      typesOfTab(tabsFor(w)[st.tab]).forEach(function (t) { var dd = draft(t); dd.dr = 1; dd._t = Date.now(); LS.set(dkey(t), dd); sendType(t, true); });
+      toast(API.pending() ? 'บันทึกร่างแล้ว กำลังส่งขึ้นระบบ กลับมาทำต่อได้' : 'บันทึกร่างแล้ว กลับมาทำต่อได้จากทุกเครื่อง');
+      render.keep = true; return render();
+    }
     if (act === 'save') {
       var T = tabsFor(w)[st.tab], types = typesOfTab(T);
       if (T.k === 'T') { var tt = draft('T'); if (tt.temp == null) return toast('กรุณาบันทึกอุณหภูมิ'); if ((tt.temp < st.cfg.temp.min || tt.temp > st.cfg.temp.max) && !String(tt.fix || '').trim()) return toast('อุณหภูมินอกช่วง กรุณาใส่การแก้ไข'); }
       var miss = types.reduce(function (a, t) { return a + expMissing(t); }, 0);
       if (miss) { render.keep = true; render(); return toast('วันนี้ต้องลงวัน Exp ใหม่ทุกช่อง ยังเหลือ ' + miss + ' ช่อง'); }
-      types.forEach(function (t) { var dt = draft(t); if (dt.reExp) { dt.exp._d = w.date; dt.reExp = false; delete dt.expPrev; } else if (dt.exp && dt.exp._d == null && hasExp(t) && isExpDay(w.date) && !w.adm) dt.exp._d = w.date; sendType(t, true); });
+      types.forEach(function (t) { var dt = draft(t); delete dt.dr; dt._t = Date.now(); LS.set(dkey(t), dt); if (dt.reExp) { dt.exp._d = w.date; dt.reExp = false; delete dt.expPrev; } else if (dt.exp && dt.exp._d == null && hasExp(t) && isExpDay(w.date) && !w.adm) dt.exp._d = w.date; sendType(t, true); });
       if (st.tab < tabsFor(w).length - 1) st.tab++;
       toast(API.pending() ? 'บันทึกแล้ว กำลังส่งขึ้นระบบ' : 'บันทึกแล้ว');
       return render();
