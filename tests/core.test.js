@@ -48,7 +48,7 @@ test('setup seeds config and first admin (lowercased)', () => {
   const s = seeded();
   const me = C.handle(s, MORNING, 'admin@gmail.com', 'me');
   assert.strictEqual(me.user.perm, 2); assert.strictEqual(me.user.status, 'active');
-  assert.ok(me.config.lists.M1.items.length === 7); assert.strictEqual(me.version, 1);
+  assert.ok(me.config.lists.M1.items.length === 22); assert.strictEqual(me.version, 1);
 });
 test('setup run again promotes an admin who registered first', () => {
   const s = memStore(); C.setup(s, MORNING, '');
@@ -132,7 +132,7 @@ test('saveConfig: validates, bumps version, strips junk', () => {
   const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: cfg });
   assert.strictEqual(r.version, 2);
   const it = r.config.lists.M1.items;
-  assert.strictEqual(it.length, 8); assert.deepStrictEqual(it[7], { n: 'เครื่องวัดไข้', q: 3, sub: ['แบตเตอรี่'], e: 0 });
+  assert.strictEqual(it.length, 23); assert.deepStrictEqual(it[22], { n: 'เครื่องวัดไข้', q: 3, sub: ['แบตเตอรี่'], e: 0 });
   assert.strictEqual(r.config.narc[3].ys, 1); assert.strictEqual(r.config.kpi.slice(-1)[0][1], 'c');
   assert.strictEqual(C.handle(s, MORNING, 'a@gmail.com', 'config').version, 2);
   throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: { lists: { M1: { items: 'x' } } } }), 'bad_config');
@@ -256,5 +256,17 @@ test('Exp re-check days and button labels are admin-editable', () => {
   assert.deepStrictEqual(r.expDays, [1, 15, 31]); assert.strictEqual(r.lists.MD.yes, 'มี'); assert.strictEqual(r.lists.MD.no, 'ไม่ครบ');
   const old = C.defaultConfig(); delete old.expDays; delete old.lists.L.yes; s.setProp('config', JSON.stringify(old));
   const up = C.handle(s, MORNING, 'admin@gmail.com', 'me').config; assert.deepStrictEqual(up.expDays, [1, 15]); assert.strictEqual(up.lists.L.yes, 'ครบ');
+});
+test('M1/M2 equipment: grouped defaults and migration of saved lists', () => {
+  const d = C.defaultConfig();
+  assert.ok(d.lists.M1.items.every(x => x.g)); assert.ok(d.lists.M2.items.some(x => x.n === 'Laryngoscope' && x.g === 'อุปกรณ์ทางเดินหายใจ'));
+  const old = JSON.parse(JSON.stringify(d)); delete old.eqv;
+  old.lists.M1.items = ['Monitor Neg 1', 'Monitor Neg 2', 'เครื่อง Suction RS 1', 'เครื่อง Suction RS 2', 'Defibrillator', 'EKG', 'กระเป๋าออกซิเจน'].map(n => ({ n, q: 1, sub: [] }));
+  old.lists.M2.items = [{ n: 'Monitor 1', q: 1, sub: [] }, { n: 'Bougie', q: 1, sub: [] }]; // edited by Admin
+  const u = C.upgrade(old);
+  assert.deepStrictEqual(u.lists.M1.items.map(x => x.n), d.lists.M1.items.map(x => x.n));
+  assert.strictEqual(u.lists.M2.items[0].g, 'อุปกรณ์ Resuscitation'); assert.strictEqual(u.lists.M2.items.filter(x => x.n === 'Bougie').length, 1);
+  assert.ok(u.lists.M2.items.some(x => x.n === 'LMA')); assert.strictEqual(u.eqv, 2);
+  u.lists.M2.items = u.lists.M2.items.slice(0, 1); const again = C.upgrade(C.cleanConfig(u)); assert.strictEqual(again.lists.M2.items.length, 1); // Admin removals stick
 });
 console.log(`\n${pass} passed`);

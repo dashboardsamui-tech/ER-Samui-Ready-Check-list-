@@ -76,6 +76,29 @@ var ErCore = (function () {
       neuro('Diazepam 10 mg', 3), neuro('Phenytoin 250 mg/5 ml', 4), neuro('50% Magnesium sulfate 1 g/2 ml', 2), neuro('Haloperidol 5 mg/ml', 2),
       tox('Naloxone 0.4 mg/ml', 2), tox('50% Glucose 50 ml', 3)];
   }
+  // Equipment for M1 (Negative room) and M2 (Resuscitation), grouped; items from the ward's earlier system (ItemMaster).
+  function gi(g) { return function (n, q, sub) { var o = it(n, q, sub); o.g = g; return o; }; }
+  var AIRWAY = 'อุปกรณ์ทางเดินหายใจ';
+  function airway() {
+    var a = gi(AIRWAY);
+    return [a('Oxygen Pipeline', 1), a('Bag-valve-mask ผู้ใหญ่', 1), a('Bag-valve-mask เด็ก', 1), a('Bag-valve-mask ทารก', 1), a('Laryngoscope', 1), a('Video Laryngoscope', 1),
+      a('ET Tube ทุกขนาด', 1), a('Stylet', 1), a('Bougie', 1), a('LMA', 1), a('Oropharyngeal Airway', 1), a('Nasopharyngeal Airway', 1), a('Suction Catheter', 1), a('End-tidal CO2 Detector', 1)];
+  }
+  function defaultEquip(k) {
+    if (k === 'M1') {
+      var n = gi('เครื่องมือห้อง Negative');
+      return [n('Monitor Negative 1', 1, MON), n('Monitor Negative 2', 1, MON), n('เครื่อง Suction Negative 1', 1), n('เครื่อง Suction Negative 2', 1),
+        n('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), n('เครื่อง EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'Gel']), n('Humidifier Oxygen', 1), n('กระเป๋าออกซิเจน', 2)].concat(airway());
+    }
+    var r = gi('เครื่องมือ Resuscitation');
+    return [r('Monitor Resus 1', 1, MON), r('Monitor Resus 2', 1, MON), r('เครื่อง Suction Resus 1', 1), r('เครื่อง Suction Resus 2', 1),
+      r('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), r('เครื่อง Mechanical CPR (Auto Pulse)', 1, ['แบตเตอรี่']), r('เครื่องช่วยหายใจ', 1),
+      r('เครื่อง EKG 12 Lead', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'Gel']), r('นาฬิกา CPR', 1, ['แบตเตอรี่']), r('Syringe pump', 2, ['แบตเตอรี่']), r('Infusion pump', 9, ['แบตเตอรี่']),
+      r('Capnography (สาย End Tidal CO2)', 1), r('เครื่อง Ultrasound', 1), r('อุปกรณ์ IO', 1), r('Humidifier Oxygen', 1), r('กระเป๋าออกซิเจน', 2), r('Tourniquet', 2)].concat(airway());
+  }
+  // First-version equipment lists, to tell an untouched list from one the Admin edited.
+  var OLD_EQ = { M1: 'Monitor Neg 1|Monitor Neg 2|เครื่อง Suction RS 1|เครื่อง Suction RS 2|Defibrillator|EKG|กระเป๋าออกซิเจน',
+    M2: 'Monitor 1|Monitor 2|เครื่อง Suction RS 1|เครื่อง Suction RS 2|Defibrillator|Auto Pulse|EKG|นาฬิกา CPR|กระเป๋าออกซิเจน|Tourniquet|Syringe pump|Infusion pump|สาย End Tidal CO2' };
   function lit(n, q) { return it(n, q, null, 1); } // drug with one Exp date slot
   var MON = ['Cuff BP', 'O2 saturation', 'สาย EKG'];
   // Shift summary form. Item kinds: c = counter, s = total of another section (of), o = pick one of opts.
@@ -104,6 +127,15 @@ var ErCore = (function () {
     var FIX = { 'Ticagrelor 75 mg/tab': 'Ticagrelor 90 mg', 'Nitroglycerin 50 mg/ml': 'Nitroglycerin 50 mg/10 ml', 'Phenytoin 250 mg/ml': 'Phenytoin 250 mg/5 ml', 'Naloxone 400 mg/1 ml': 'Naloxone 0.4 mg/ml' }; // strengths confirmed by the ward
     if (c.lists && c.lists.MD) c.lists.MD.items.forEach(function (x) { if (FIX[x.n]) x.n = FIX[x.n]; });
     (c.narc || []).forEach(function (x) { if (x.e == null) x.e = 1; });
+    if (c.lists && !(c.eqv >= 2)) { // add the grouped equipment from the earlier system
+      ['M1', 'M2'].forEach(function (k) {
+        var l = c.lists[k]; if (!l || !Array.isArray(l.items)) return;
+        if (l.items.map(function (x) { return x.n; }).join('|') === OLD_EQ[k]) { l.items = defaultEquip(k); return; }
+        var have = {}; l.items.forEach(function (x) { have[x.n] = 1; if (!x.g) x.g = l.title; });
+        airway().forEach(function (x) { if (!have[x.n]) l.items.push(x); });
+      });
+      c.eqv = 2;
+    }
     delete c.thrombectomyTo;
     return c;
   }
@@ -119,14 +151,15 @@ var ErCore = (function () {
     return {
       lists: {
         L: { title: 'ยาตู้เย็น / ยาฉุกเฉิน', role: 'Leader', exp: true, yes: 'ครบ', no: 'ไม่ครบ', items: [lit('RI', 2), lit('ยาพ่น Ventolin', 1), lit('ยาพ่น Berodual', 1), lit('Heparin', 1), lit('ยาชาหยอดตา', 5), lit('Methergin', 3), lit('Syntocinon', 5), lit('Succinylcholine', 1), lit('Propofol', 2), lit('Etomidate', 20)] },
-        M1: { title: 'อุปกรณ์ห้อง Negative', role: 'M1', exp: false, yes: 'พร้อม', no: 'ไม่พร้อม', items: [it('Monitor Neg 1', 1, MON), it('Monitor Neg 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('กระเป๋าออกซิเจน', 2)] },
+        M1: { title: 'อุปกรณ์ห้อง Negative', role: 'M1', exp: false, yes: 'พร้อม', no: 'ไม่พร้อม', items: defaultEquip('M1') },
         MD: { title: 'ยาฉุกเฉิน Resuscitation', role: 'M2', exp: true, yes: 'ครบ', no: 'ไม่ครบ', items: defaultM2Drugs() },
-        M2: { title: 'อุปกรณ์ Resuscitation', role: 'M2', exp: false, yes: 'พร้อม', no: 'ไม่พร้อม', items: [it('Monitor 1', 1, MON), it('Monitor 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('Auto Pulse', 1, ['แบตเตอรี่']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('นาฬิกา CPR', 1, ['แบตเตอรี่']), it('กระเป๋าออกซิเจน', 2), it('Tourniquet', 1), it('Syringe pump', 2, ['แบตเตอรี่']), it('Infusion pump', 9, ['แบตเตอรี่']), it('สาย End Tidal CO2', 1)] }
+        M2: { title: 'อุปกรณ์ Resuscitation', role: 'M2', exp: false, yes: 'พร้อม', no: 'ไม่พร้อม', items: defaultEquip('M2') }
       },
       narc: [{ n: 'Morphine 10 mg', t: 5, ys: 1, e: 1 }, { n: 'Pethidine 50 mg', t: 5, ys: 1, e: 1 }, { n: 'Fentanyl 100 mcg', t: 2, ys: 1, e: 1 }, { n: 'Ketamine 50 mg', t: 1, e: 1 }, { n: 'Midazolam 5 mg', t: 4, e: 1 }, { n: 'rt-PA', t: 2, e: 1 }, { n: 'TNK', t: 1, e: 1 }],
       kpi: [['ผู้ป่วยวิกฤต (ESI 1) ได้รับการดูแลภายใน 4 นาที', 'f'], ['ผู้ป่วย Refer ได้รับการดูแลต่อเนื่องเมื่อถึง รพ.ปลายทาง', 'f'], ['EKG ภายใน 10 นาที ในผู้ป่วยเจ็บหน้าอก', 'f'], ['CT ภายใน 25 นาที ในผู้ป่วย Stroke', 'f'], ['CT ในผู้ป่วย Head injury GCS < 14', 'f'], ['CPR แล้ว ROSC', 'f'], ['ระบุตัวผู้ป่วยผิด', 'c'], ['ให้การรักษาผิดคน', 'c'], ['บาดเจ็บระหว่างส่งต่อ', 'c'], ['ภาวะแทรกซ้อนที่ป้องกันได้', 'c'], ['ความคลาดเคลื่อนทางยา', 'c'], ['ความคลาดเคลื่อนการให้เลือด', 'c'], ['เสียชีวิตที่ป้องกันได้', 'c'], ['กลับมารักษาซ้ำใน 48 ชม.', 'c'], ['ร้องเรียนพฤติกรรมบริการ / ละเมิดสิทธิ', 'c'], ['Over triage', 'c'], ['Under triage', 'c']],
       form: defaultForm(),
       temp: { min: 2, max: 8 },
+      eqv: 2,
       expDays: [1, 15], // days of the month when every Exp date must be re-entered
       weights: [3.2, 2.5, 1, 0.5, 0.25],
       hrs: 7,
