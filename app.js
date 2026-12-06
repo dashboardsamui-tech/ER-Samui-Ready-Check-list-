@@ -115,6 +115,7 @@
       else if (t === 'S') d = { f: {}, opt: {}, risk: '', kpi: {} };
     }
     d.chk = d.chk || {}; d.note = d.note || {}; d.exp = d.exp || {}; d.nc = d.nc || {}; d.f = d.f || {}; d.opt = d.opt || {}; d.kpi = d.kpi || {};
+    if (prevExp && (t === 'L' || t === 'M1' || t === 'M2' || t === 'N')) Object.keys(prevExp).forEach(function (k) { if (!d.exp[k] && prevExp[k]) d.exp[k] = prevExp[k]; }); // Exp dates stay until someone changes them
     return (st.drafts[t] = d);
   }
   function touch(t) { st.dirty[t] = 1; LS.set(dkey(t), st.drafts[t]); }
@@ -138,7 +139,12 @@
     if (t.k === 'N') { var n = st.cfg.narc.filter(function (x) { return narcOk(x); }).length; return ' <span class="cnt ' + (n === st.cfg.narc.length ? 'done' : 'bad') + '">' + n + '/' + st.cfg.narc.length + '</span>'; }
     return typesOfTab(t).some(function (x) { return st.dirty[x]; }) ? ' <span class="cnt">ยังไม่ส่ง</span>' : '';
   }
-  function expTag(v) { if (!v) return ''; var n = (new Date(v) - new Date()) / 864e5; return n < 0 ? '<span class="pill bad">หมดอายุ</span>' : n < 30 ? '<span class="pill w">เหลือ ' + Math.ceil(n) + ' วัน</span>' : '<span class="pill ok">ปกติ</span>'; }
+  // days left until expiry, counted in Bangkok calendar days; always shown so staff see the countdown
+  function expDays(v) { if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return null; return Math.round((Date.parse(v + 'T00:00:00Z') - Date.parse(C.ymd(C.local(new Date())) + 'T00:00:00Z')) / 864e5); }
+  function expTag(v) {
+    var n = expDays(v); if (n == null) return '';
+    return n < 0 ? '<span class="pill bad">หมดอายุแล้ว ' + (-n) + ' วัน</span>' : n === 0 ? '<span class="pill bad">หมดอายุวันนี้</span>' : n <= 30 ? '<span class="pill w">เหลือ ' + n + ' วัน</span>' : '<span class="pill ok">เหลือ ' + n + ' วัน</span>';
+  }
   function expKeys(key, n) { var o = []; for (var j = 0; j < n; j++) o.push(j ? key + '#' + (j + 1) : key); return o; }
   function expRows(attr, map, key, n) {
     return expKeys(key, n).map(function (k, j) { return '<div class="exp">Exp' + (n > 1 ? ' ' + (j + 1) : '') + ' <input class="i" type="date" ' + attr + '="' + esc(k) + '" value="' + esc(map[k] || '') + '"> ' + expTag(map[k]) + '</div>'; }).join('');
@@ -155,7 +161,7 @@
     var h = '<div class="card full"><div class="sec"><div><b>' + p[0] + '/' + p[1] + '</b> รายการ' + (g.length > 1 ? ' · รวมงาน M1 ให้อัตโนมัติ' : '') + '</div></div><div class="prog"><i style="width:' + (p[1] ? p[0] / p[1] * 100 : 0) + '%"></i></div></div>';
     g.forEach(function (t) {
       var l = st.cfg.lists[t], pp = progOf(t);
-      h += '<div class="card full"><div class="sec"><h3 style="margin:0">' + esc(l.title) + ' <span class="tag">' + pp[0] + '/' + pp[1] + '</span></h3><button class="btn sm ghost" data-all="' + t + '">พร้อมทั้งหมด</button></div><div class="lst">';
+      h += '<div class="card full"><div class="sec"><h3 style="margin:0">' + esc(l.title) + ' <span class="tag">' + pp[0] + '/' + pp[1] + '</span></h3><button class="btn sm ghost" data-all="' + t + '">พร้อมทั้งหมด</button></div>' + (l.items.some(function (x) { return +x.e; }) ? '<p class="tag" style="margin:0 0 4px">วัน Exp ที่กรอกไว้จะติดไปทุกเวรอัตโนมัติ แก้เฉพาะเมื่อเปลี่ยนล็อตยา</p>' : '') + '<div class="lst">';
       l.items.forEach(function (x) { var g = row(t, x.n, x.n, x.q, 0, +x.e || 0); x.sub.forEach(function (s) { g += row(t, x.n + '>' + s, s, '', 1, 0); }); h += '<div class="grp">' + g + '</div>'; });
       h += '</div></div>';
     });
@@ -176,7 +182,7 @@
   function stp(n, f, v, lab) { return '<div class="nf"><label>' + lab + '</label><div class="step sm"><button data-nk="' + esc(n) + '" data-nf="' + f + '" data-d="-1" aria-label="ลด ' + lab + '">−</button><output>' + v + '</output><button data-nk="' + esc(n) + '" data-nf="' + f + '" data-d="1" aria-label="เพิ่ม ' + lab + '">+</button></div></div>'; }
   function narcView() {
     var d = draft('N'), all = st.cfg.narc, ok = all.filter(function (x) { return narcOk(x); }).length;
-    return '<div class="card full"><div class="sec"><div><b>' + ok + '/' + all.length + '</b> ตรงกัน</div></div><div class="prog"><i style="width:' + (all.length ? ok / all.length * 100 : 0) + '%"></i></div><p class="tag" style="margin:6px 0 0">กฎ: คงเหลือ + ซาก = Total · ซาก = ใบ ยส.</p></div>' +
+    return '<div class="card full"><div class="sec"><div><b>' + ok + '/' + all.length + '</b> ตรงกัน</div></div><div class="prog"><i style="width:' + (all.length ? ok / all.length * 100 : 0) + '%"></i></div><p class="tag" style="margin:6px 0 0">กฎ: คงเหลือ + ซาก = Total · ซาก = ใบ ยส. · วัน Exp ที่กรอกไว้จะติดไปทุกเวร</p></div>' +
       all.map(function (x) {
         var o = d.nc[x.n] || (d.nc[x.n] = { l: x.t, u: 0, y: 0 }), s1 = o.l + o.u - x.t, s2 = o.u - o.y, m = [];
         if (s1) m.push('คงเหลือ + ซาก = ' + (o.l + o.u) + ' ' + (s1 > 0 ? 'เกิน' : 'ขาด') + ' Total ' + Math.abs(s1));
@@ -455,7 +461,7 @@
   function repOverview(A) {
     var n = A.slots.length, rq = ['L', 'M1', 'M2', 'N', 'S'], full = A.slots.filter(function (s) { return rq.every(function (k) { return s[k]; }); }).length;
     var pr = A.withE.filter(function (s) { return s.prod; }), avg = pr.length ? Math.round(sum(pr.map(function (s) { return s.prod.pct; })) / pr.length) : 0, over = pr.filter(function (s) { return s.prod.pct > 110; }).length;
-    var soon = Object.keys(A.exp).filter(function (k) { return (new Date(A.exp[k].date) - new Date()) / 864e5 < 30; }).length;
+    var soon = Object.keys(A.exp).filter(function (k) { var n = expDays(A.exp[k].date); return n != null && n <= 30; }).length;
     return '<div class="card full"><div class="tiles">' +
       tile(n, 'เวรในช่วงนี้', thDate(st.rep.from) + ' – ' + thDate(st.rep.to)) + tile(pct(full, n) + '%', 'เวรที่ส่งเช็คครบ', full + '/' + n + ' เวร', full === n ? 'ok' : 'w') +
       tile(sum(A.withE.map(function (s) { return s.pts; })), 'ผู้ป่วยรวม', A.withE.length ? 'เฉลี่ย ' + Math.round(sum(A.withE.map(function (s) { return s.pts; })) / A.withE.length) + ' ราย/เวร' : '') +
