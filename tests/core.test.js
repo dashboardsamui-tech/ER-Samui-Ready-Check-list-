@@ -203,4 +203,49 @@ test('expiry dates carry over for M1/M2 too', () => {
   C.handle(s, MORNING, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M2', type: 'M2', payload: { exp: { 'Monitor 1': '2027-02-01' } } });
   assert.deepStrictEqual(C.handle(s, MORNING, 'b@gmail.com', 'shift', { date: '2026-12-06', shift: 'E' }).exp.M2, { 'Monitor 1': '2027-02-01' });
 });
+test('rights: several per user, quality sees reports, legacy 0/1/2 values, last-admin guard', () => {
+  const s = withStaff();
+  assert.deepStrictEqual(C.parseRights(2), ['admin']); assert.deepStrictEqual(C.parseRights('1'), ['head']); assert.deepStrictEqual(C.parseRights('admin,shared'), ['shared']);
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['quality', 'head', 'bogus'] });
+  const a = C.handle(s, MORNING, 'a@gmail.com', 'me').user;
+  assert.deepStrictEqual(a.rights, ['quality', 'head']); assert.strictEqual(a.perm, 1);
+  assert.ok(C.handle(s, MORNING, 'a@gmail.com', 'report', {}).records);
+  throwsCode(() => C.handle(s, MORNING, 'a@gmail.com', 'users'), 'forbidden');
+  throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'report', {}), 'forbidden');
+  throwsCode(() => C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'admin@gmail.com', rights: ['head'] }), 'last_admin');
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'b@gmail.com', rights: ['admin'] });
+  C.handle(s, MORNING, 'b@gmail.com', 'setUser', { email: 'admin@gmail.com', rights: [] }); // another admin exists now
+  throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'setUser', { email: 'b@gmail.com', status: 'suspended' }), 'last_admin');
+});
+test('shared ward account: pick a name, staff rights only, records under that person', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'admin@gmail.com', 'addUser', { email: 'ward@gmail.com', name: 'คอม ER', rights: ['shared'] });
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['head'] });
+  const me = C.handle(s, MORNING, 'ward@gmail.com', 'me');
+  assert.strictEqual(me.user.shared, true); assert.strictEqual(me.config, undefined);
+  throwsCode(() => C.handle(s, MORNING, 'ward@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' }), 'pick_user');
+  const list = C.handle(s, MORNING, 'ward@gmail.com', 'pickList').users.map(u => u.email);
+  assert.ok(list.includes('a@gmail.com') && !list.includes('ward@gmail.com'));
+  const as = C.handle(s, MORNING, 'ward@gmail.com', 'actAs', { email: 'a@gmail.com' });
+  assert.strictEqual(as.as, 'a@gmail.com'); assert.strictEqual(as.user.perm, 0); assert.strictEqual(as.via, 'ward@gmail.com');
+  const ctx = { now: MORNING.now, via: 'ward@gmail.com' };
+  C.handle(s, ctx, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' });
+  C.handle(s, ctx, 'a@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M1', type: 'M1', payload: { chk: {} } });
+  assert.strictEqual(s.rows('Records').slice(-1)[0][5], 'a@gmail.com');
+  throwsCode(() => C.handle(s, ctx, 'a@gmail.com', 'report', {}), 'forbidden'); // head rights not usable through the ward account
+  throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'actAs', { email: 'a@gmail.com' }), 'forbidden');
+  throwsCode(() => C.handle(s, MORNING, 'ward@gmail.com', 'actAs', { email: 'ward@gmail.com' }), 'not_found');
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'ward@gmail.com', status: 'suspended' });
+  throwsCode(() => C.handle(s, ctx, 'a@gmail.com', 'me'), 'no_auth');
+});
+test('report: latest record per shift and type within the range', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['quality'] });
+  C.handle(s, MORNING, 'b@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M3', type: 'E', payload: { esi: [1, 0, 0, 0, 0] } });
+  C.handle(s, MORNING, 'b@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M3', type: 'E', payload: { esi: [2, 0, 0, 0, 0] } });
+  const r = C.handle(s, MORNING, 'a@gmail.com', 'report', { from: '2026-12-01', to: '2026-12-06' });
+  const e = r.records.filter(x => x.type === 'E');
+  assert.strictEqual(e.length, 1); assert.deepStrictEqual(e[0].p.esi, [2, 0, 0, 0, 0]); assert.strictEqual(r.from, '2026-12-01');
+  assert.ok(r.staff.length >= 3);
+});
 console.log(`\n${pass} passed`);

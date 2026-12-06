@@ -10,7 +10,7 @@
   var SH = {}; C.SHIFTS.forEach(function (s) { SH[s.id] = s; });
   var SHIFT_T = { D: '08:00–15:59', E: '16:00–23:59', N: '00:00–07:59' };
   var ROLE_DESC = { Leader: 'ออก EMS, ยาตู้เย็น + อุณหภูมิ', Inchart: 'หัวหน้าเวร, ยาเสพติด/HAD, สรุปเวร', M1: 'ห้อง Negative', M2: 'ห้อง Resuscitation', M3: 'Triage หน้า ER' };
-  var PERM_N = ['เจ้าหน้าที่', 'หัวหน้าหน่วย', 'Admin'];
+  var RIGHT_N = { head: 'หัวหน้าหน่วย', quality: 'งานคุณภาพ', admin: 'Admin', shared: 'บัญชีกลาง' };
   var POS = ['พยาบาลวิชาชีพ', 'พยาบาลเทคนิค', 'ผู้ช่วยเหลือคนไข้'];
   var ESI_N = ['ESI 1 ช่วยชีวิตทันที', 'ESI 2 เร่งด่วนมาก', 'ESI 3 เร่งด่วน', 'ESI 4 ไม่เร่งด่วน', 'ESI 5 ทั่วไป'];
 
@@ -20,7 +20,7 @@
     pick: null,                       // {date, shift, role} on the assign screen
     work: LS.get('work', null),       // {date, shift, role, end, adm}
     tab: 0, sh: null, drafts: {}, dirty: {}, open: { x: 1, 0: 1 },
-    dash: null, admin: { tab: 0, users: null, audit: null, edit: null, edl: 'M1', fsec: 0, dirty: 0, del: null, date: null, shift: null }
+    dash: null, rep: { tab: 0, days: 14, data: null, filt: '', open: null }, admin: { tab: 0, users: null, audit: null, edit: null, edl: 'M1', fsec: 0, dirty: 0, del: null, date: null, shift: null }
   };
 
   // ---------- utilities ----------
@@ -60,9 +60,20 @@
     if (!me.user) { st.scr = 'reg'; return render(); }
     if (me.user.status === 'pending') { st.scr = 'pending'; return render(); }
     if (me.user.status !== 'active') { API.logout(); st.scr = 'login'; toast('บัญชีนี้ถูกพักสิทธิ์ กรุณาติดต่อ Admin'); return render(); }
+    if (me.user.shared && !me.via) return openPick();
     st.cfg = me.config; st.version = me.version;
     if (st.work && !st.work.adm && st.work.end > Date.now()) return enterWork(st.work);
     st.work = null; LS.del('work'); st.scr = 'assign'; render();
+  }
+  // ---------- shared ward account: who is using it ----------
+  function openPick() { st.scr = 'pick'; st.work = null; LS.del('work'); st.pickq = ''; st.picks = null; render(); API.call('pickList').then(function (r) { st.picks = r.users; render(); }, fail); }
+  function pickView() {
+    var q = (st.pickq || '').toLowerCase(), L = st.picks;
+    var list = !L ? '<div class="card"><span class="spin"></span> กำลังโหลดรายชื่อ…</div>' : '<div class="card">' + (L.filter(function (u) { return !q || (u.name + ' ' + u.nick + ' ' + u.pos).toLowerCase().indexOf(q) >= 0; }).map(function (u) {
+      return '<button class="acct" data-as="' + esc(u.email) + '"><span class="av">' + esc((u.nick || u.name)[0] || '?') + '</span><span><b>' + esc(name(u)) + '</b><br><small>' + esc(u.pos || '') + '</small></span><span class="tag">เลือก ›</span></button>';
+    }).join('') || '<p class="tag">ไม่พบชื่อ ถ้ายังไม่เคยลงทะเบียน ให้เข้าระบบด้วย Gmail ของตัวเองครั้งแรกเพื่อสมัคร</p>') + '</div>';
+    return topbar('ใครกำลังใช้งาน?', 'คอมพิวเตอร์กลาง ER · ' + esc(st.me.email), '<button class="btn sm ghost tb" data-act="logout">ออก</button>') + chrome() +
+      '<div class="body narrow"><div class="card"><label class="f" for="pq">ค้นหาชื่อ / ชื่อเล่น</label><input class="i" id="pq" data-pq="1" value="' + esc(st.pickq || '') + '" autocomplete="off" placeholder="พิมพ์ชื่อ…"><p class="tag" style="margin:8px 0 0">ข้อมูลที่บันทึกจะเป็นชื่อของคุณ บัญชีกลางใช้ได้เฉพาะงานเช็คและสรุปเวร หน้ารายงานและ Admin ต้องเข้าด้วย Gmail ของตัวเอง</p></div>' + list + '</div>';
   }
   function onGoogle(resp) { st.busy = true; render(); API.login(resp.credential).then(function (me) { afterMe(me); }, fail); }
   function endSession(title, msg) {
@@ -282,11 +293,11 @@
     var me = st.me.email, pend = U.filter(function (u) { return u.status === 'pending'; }), rest = U.filter(function (u) { return u.status !== 'pending'; });
     return '<div class="card"><h3>รออนุมัติ (' + pend.length + ')</h3>' + (pend.length ? pend.map(function (u) { return '<div class="row"><div class="nm">' + esc(name(u)) + '<br><span class="q">' + esc(u.pos) + ' · ' + esc(u.email) + '</span></div><div class="yn"><button class="y" data-ap="' + esc(u.email) + '">อนุมัติ</button><button class="n" data-del="' + esc(u.email) + '">ปฏิเสธ</button></div></div>'; }).join('') : '<p class="tag">ไม่มีคำขอค้าง</p>') + '</div>' +
       '<div class="card"><h3>เพิ่มผู้ใช้เอง</h3><input class="i" id="nu-e" type="email" placeholder="อีเมล Gmail" autocomplete="off"><input class="i" id="nu-n" placeholder="ชื่อ-นามสกุล" style="margin-top:8px"><button class="btn" data-act="adduser" style="margin-top:8px">เพิ่ม</button></div>' +
-      '<div class="card"><h3>เจ้าหน้าที่ (' + rest.length + ')</h3><p class="tag">พักสิทธิ์ = เข้าระบบไม่ได้ชั่วคราว · ลบ = เอาออกถาวร (ประวัติการตรวจยังอยู่)</p>' +
+      '<div class="card"><h3>เจ้าหน้าที่ (' + rest.length + ')</h3><p class="tag">แตะเพื่อเปิด/ปิดสิทธิ์ ให้ได้หลายสิทธิ์ต่อคน · ไม่ติ๊กอะไร = เจ้าหน้าที่ทั่วไป · หัวหน้าหน่วย/งานคุณภาพ/Admin ดูหน้ารายงานได้ · บัญชีกลาง = Gmail ของคอมพิวเตอร์กลาง ER ทุกคนเลือกชื่อตัวเองก่อนใช้ และใช้ได้เฉพาะสิทธิ์เจ้าหน้าที่</p>' +
       rest.map(function (u) {
         var e = esc(u.email), self = u.email === me;
         return '<div class="urow ' + (u.status === 'active' ? '' : 'off') + '"><div><b>' + esc(name(u)) + '</b>' + (u.status === 'suspended' ? ' <span class="pill bad">พักสิทธิ์</span>' : '') + (self ? ' <span class="pill ok">คุณ</span>' : '') + '<br><span class="q">' + esc(u.pos) + ' · ' + e + '</span></div>' +
-          '<div class="seg">' + PERM_N.map(function (p, j) { return '<button class="' + (+u.perm === j ? 'on' : '') + '" data-perm="' + e + '" data-v="' + j + '">' + p + '</button>'; }).join('') + '</div>' +
+          '<div class="chips">' + C.RIGHTS.map(function (k) { var on = (u.rights || []).indexOf(k) >= 0; return '<button class="chip ' + (on ? 'on' : '') + '" data-right="' + e + '" data-v="' + k + '" aria-pressed="' + on + '">' + (on ? '✓ ' : '') + RIGHT_N[k] + '</button>'; }).join('') + '</div>' +
           (self ? '' : '<div class="uact"><button class="btn sm ghost" data-sus="' + e + '">' + (u.status === 'active' ? 'พักสิทธิ์' : 'คืนสิทธิ์') + '</button>' + (st.admin.del === u.email ? '<button class="btn sm" data-delok="' + e + '">ยืนยันลบ</button><button class="btn sm ghost" data-act="delno">ยกเลิก</button>' : '<button class="btn sm ghost dl" data-askdel="' + e + '">ลบ</button>') + '</div>') + '</div>';
       }).join('') + '</div>';
   }
@@ -315,7 +326,7 @@
       '<label class="f">เวร</label><div class="grid3">' + C.SHIFTS.map(function (s) { return '<button class="opt ' + (A.shift === s.id ? 'on' : '') + '" data-ash="' + s.id + '"><b>' + s.name.replace('เวร', '') + '</b><span>' + SHIFT_T[s.id] + '</span></button>'; }).join('') + '</div></div>' +
       '<div class="card">' + C.ROLES.map(function (r) { return '<div class="row"><div class="nm">' + r + '<br><span class="q">' + ROLE_DESC[r] + '</span></div><button class="btn sm ghost" data-asrole="' + r + '">เปิดแก้ไข</button></div>'; }).join('') + '</div>';
   }
-  var ACT_N = { admin_edit: 'Admin แก้ข้อมูลเวร', set_user: 'เปลี่ยนสิทธิ์/สถานะ', add_user: 'เพิ่มผู้ใช้', delete_user: 'ลบผู้ใช้', save_config: 'แก้เช็คลิสต์/เกณฑ์' };
+  var ACT_N = { admin_edit: 'Admin แก้ข้อมูลเวร', set_user: 'เปลี่ยนสิทธิ์/สถานะ', add_user: 'เพิ่มผู้ใช้', delete_user: 'ลบผู้ใช้', save_config: 'แก้เช็คลิสต์/เกณฑ์', shared_login: 'เข้าใช้ผ่านบัญชีกลาง' };
   function admLog() {
     var a = st.admin.audit; if (!a) return '<div class="card"><span class="spin"></span> กำลังโหลด…</div>';
     return '<div class="card"><h3>ประวัติการแก้ไข</h3>' + (a.length ? a.map(function (x) { return '<div class="row"><div class="nm fm">' + esc(ACT_N[x.action] || x.action) + ': ' + esc(x.detail) + '<br><span class="q">' + esc(x.name) + '</span></div><span class="tag">' + esc(new Date(x.ts).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })) + '</span></div>'; }).join('') : '<p class="tag">ยังไม่มี</p>') + '</div>';
@@ -325,6 +336,234 @@
     if (A.tab === 0) API.call('users').then(function (r) { A.users = r.users; render(); }, fail);
     if (A.tab === 3) API.call('audit').then(function (r) { A.audit = r.items; render(); }, fail);
   }
+
+  // ---------- reports & statistics (หัวหน้าหน่วย / งานคุณภาพ / Admin only) ----------
+  var TYPE_N = { L: 'ยาตู้เย็น', M1: 'ห้อง Negative', M2: 'Resuscitation', T: 'อุณหภูมิตู้เย็น', E: 'นับผู้ป่วย ESI', N: 'ยาเสพติด/HAD', S: 'สรุปเวร' };
+  var SH_S = { D: 'ช', E: 'บ', N: 'ด' }, SH_ORD = { N: 0, D: 1, E: 2 };
+  var REP_T = ['ภาพรวม', 'ประวัติการตรวจ', 'ยาและอุปกรณ์', 'ผู้ป่วย/ภาระงาน', 'เจ้าหน้าที่'];
+  function sum(a) { return a.reduce(function (x, y) { return x + (+y || 0); }, 0); }
+  function pct(a, b) { return b ? Math.round(a * 100 / b) : 0; }
+  function slotLabel(s) { return thDate(s.date).slice(0, -5) + ' ' + SH_S[s.shift]; }
+  function loadReport() {
+    var R = st.rep, today = C.currentShift(new Date()).date;
+    var to = R.custom && R.to ? R.to : today, from = R.custom && R.from ? R.from : C.ymd(new Date(Date.parse(to + 'T00:00:00Z') - (R.days - 1) * 864e5));
+    R.data = null; R.agg = null;
+    API.call('report', { from: from, to: to }).then(function (d) { R.data = d; R.from = d.from; R.to = d.to; R.agg = aggregate(d); render(); }, fail);
+  }
+  function listKeys(t) { return itemKeys(st.cfg.lists[t]); }
+  function aggregate(D) {
+    var cfg = st.cfg, by = {}, now = Date.now(), A = { slots: [], notReady: [], freq: {}, temps: [], narcBad: [], exp: {}, person: {}, form: {}, kpi: {}, risks: [], rate: {}, staff: {}, hist: [] };
+    D.records.forEach(function (r) { var k = r.date + '|' + r.shift; (by[k] = by[k] || { date: r.date, shift: r.shift })[r.type] = r; });
+    for (var t = Date.parse(D.from + 'T00:00:00Z'), t1 = Date.parse(D.to + 'T00:00:00Z'); t <= t1; t += 864e5) {
+      var ds = C.ymd(new Date(t));
+      ['N', 'D', 'E'].forEach(function (sh) { if (C.shiftWindow(ds, sh).start <= now) A.slots.push(by[ds + '|' + sh] || { date: ds, shift: sh }); });
+    }
+    var info = cfg.form.filter(function (s) { return s.items.some(function (x) { return x.use === 'nurse'; }); })[0] || cfg.form[0];
+    ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].forEach(function (k) { A.rate[k] = 0; });
+    A.slots.forEach(function (s) {
+      ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].forEach(function (k) { if (s[k]) A.rate[k]++; });
+      s.esi = s.E && s.E.p.esi || null; s.pts = s.esi ? sum(s.esi) : null;
+      s.nurses = s.S ? C.nursesOf(s.S.p.f, cfg) : null;
+      s.prod = s.esi ? C.productivity(s.esi, s.nurses, cfg) : null;
+      s.nr = 0;
+      ['L', 'M1', 'M2'].forEach(function (k) {
+        if (!s[k]) return; var p = s[k].p, keys = Object.keys(p.chk || {});
+        keys.forEach(function (key) { if (p.chk[key] !== 'n') return; s.nr++; var label = key.replace('>', ' › ');
+          A.notReady.push({ date: s.date, shift: s.shift, type: k, item: label, note: p.note && p.note[key] || '', name: s[k].name }); A.freq[label] = (A.freq[label] || 0) + 1; });
+      });
+      if (s.T && s.T.p.temp != null) A.temps.push({ s: s, v: +s.T.p.temp, bad: s.T.p.temp < cfg.temp.min || s.T.p.temp > cfg.temp.max, fix: s.T.p.fix || '' });
+      if (s.N) cfg.narc.forEach(function (x) { var o = s.N.p.nc && s.N.p.nc[x.n]; if (!o) return; var m = [];
+        if (o.l + o.u !== x.t) m.push('คงเหลือ+ซาก ' + (o.l + o.u) + ' ≠ Total ' + x.t); if (x.ys && o.u !== o.y) m.push('ซาก ' + o.u + ' ≠ ใบ ยส. ' + o.y);
+        if (m.length) A.narcBad.push({ date: s.date, shift: s.shift, drug: x.n, msg: m.join(' · '), name: s.N.name }); });
+      if (s.S) {
+        var f = s.S.p.f || {};
+        Object.keys(f).forEach(function (k) { A.form[k] = (A.form[k] || 0) + (+f[k] || 0); });
+        info.items.forEach(function (x) { if (x.k !== 'c' || x.use === 'total') return; var b = A.staff[x.n] = A.staff[x.n] || { D: [], E: [], N: [] }; if (f[x.n] != null) b[s.shift].push(+f[x.n] || 0); });
+        var kp = s.S.p.kpi || {}; Object.keys(kp).forEach(function (k) { var v = kp[k], o = A.kpi[k] = A.kpi[k] || { a: 0, b: 0, c: 0, n: 0 };
+          if (Array.isArray(v)) { if (v[1] !== '' && v[1] != null) { o.a += +v[0] || 0; o.b += +v[1] || 0; o.n++; } } else if (v !== '' && v != null) { o.c += +v || 0; o.n++; } });
+        if (s.S.p.risk) A.risks.push({ date: s.date, shift: s.shift, text: s.S.p.risk, name: s.S.name });
+      }
+      ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].forEach(function (k) { if (!s[k]) return; var n = s[k].name || '—'; var pp = A.person[n] = A.person[n] || { total: 0 }; pp[k] = (pp[k] || 0) + 1; pp.total++; A.hist.push({ s: s, k: k, r: s[k] }); });
+    });
+    // latest expiry date per item (records come sorted date|shift|type; re-sort by time)
+    D.records.slice().sort(function (a, b) { return a.ts < b.ts ? -1 : 1; }).forEach(function (r) {
+      if (['L', 'M1', 'M2', 'N'].indexOf(r.type) < 0 || !r.p.exp) return;
+      Object.keys(r.p.exp).forEach(function (k) { if (r.p.exp[k]) A.exp[r.type + '|' + k] = { type: r.type, item: k.replace('>', ' › ').replace(/#(\d+)$/, ' (Exp $1)'), date: r.p.exp[k] }; });
+    });
+    A.hist.sort(function (a, b) { return a.s.date !== b.s.date ? (a.s.date < b.s.date ? 1 : -1) : SH_ORD[b.s.shift] - SH_ORD[a.s.shift]; });
+    A.withE = A.slots.filter(function (s) { return s.esi; });
+    return A;
+  }
+  function histResult(h) {
+    var p = h.r.p, k = h.k;
+    if (k === 'L' || k === 'M1' || k === 'M2') { var keys = listKeys(k), y = keys.filter(function (x) { return p.chk && p.chk[x] === 'y'; }).length, n = Object.keys(p.chk || {}).filter(function (x) { return p.chk[x] === 'n'; }).length;
+      return [n ? 'bad' : y >= keys.length ? 'ok' : 'w', n ? 'ไม่พร้อม ' + n + ' รายการ' : 'พร้อม ' + y + '/' + keys.length]; }
+    if (k === 'T') { var bad = p.temp < st.cfg.temp.min || p.temp > st.cfg.temp.max; return [bad ? 'bad' : 'ok', (p.temp != null ? (+p.temp).toFixed(1) : '—') + ' °C' + (bad ? ' นอกช่วง' : '')]; }
+    if (k === 'E') return ['ok', sum(p.esi || []) + ' ราย'];
+    if (k === 'N') { var ok = st.cfg.narc.filter(function (x) { return narcOk(x, p); }).length; return [ok === st.cfg.narc.length ? 'ok' : 'bad', 'ตรง ' + ok + '/' + st.cfg.narc.length]; }
+    return ['ok', 'ส่งแล้ว' + (h.s.pts != null ? '' : '')];
+  }
+  function histDetail(h) {
+    var p = h.r.p, k = h.k, o = [];
+    if (k === 'L' || k === 'M1' || k === 'M2') Object.keys(p.chk || {}).forEach(function (x) { if (p.chk[x] === 'n') o.push('ไม่พร้อม: ' + x.replace('>', ' › ') + (p.note && p.note[x] ? ' — ' + p.note[x] : '')); });
+    if (k === 'T' && p.fix) o.push('การแก้ไข: ' + p.fix);
+    if (k === 'E') o.push(ESI_N.map(function (n, i) { return 'ESI ' + (i + 1) + ': ' + ((p.esi || [])[i] || 0); }).join(' · '));
+    if (k === 'N') st.cfg.narc.forEach(function (x) { var c = p.nc && p.nc[x.n]; if (c && !narcOk(x, p)) o.push(x.n + ': คงเหลือ ' + c.l + ' · ซาก ' + c.u + (x.ys ? ' · ใบ ยส. ' + c.y : '')); });
+    if (k === 'S') { var f = p.f || {}; o.push(Object.keys(f).filter(function (x) { return +f[x]; }).map(function (x) { return x + ' ' + f[x]; }).join(' · ')); if (p.risk) o.push('ความเสี่ยง: ' + p.risk); }
+    if (h.r.byAdmin) o.push('แก้ไขโดย Admin');
+    return o.length ? o.map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') : '<div class="tag">ไม่มีรายการผิดปกติ</div>';
+  }
+  // ----- chart pieces (plain HTML/SVG, no library) -----
+  function tile(v, lab, sub, tone) { return '<div class="tile"><div class="tv' + (tone ? ' ' + tone : '') + '">' + v + '</div><div class="tl">' + lab + '</div>' + (sub ? '<div class="tag">' + sub + '</div>' : '') + '</div>'; }
+  function hbars(rows, unit, max) { // rows: [label, value, tip?]
+    max = max || Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat([1]));
+    return '<div class="hb">' + rows.map(function (r) { return '<div class="hbr" data-tip="' + esc(r[2] || (r[0] + ': ' + r[1] + (unit || ''))) + '" tabindex="0"><span class="hbl">' + esc(r[0]) + '</span><span class="hbt"><i style="width:' + (r[1] / max * 100) + '%"></i></span><b>' + r[1] + (unit || '') + '</b></div>'; }).join('') + '</div>';
+  }
+  function esiColumns(slots) { // patients per day, ESI stacked (ESI 1 at the base, darkest)
+    var days = {}, order = [];
+    slots.forEach(function (s) { if (!s.esi) return; if (!days[s.date]) { days[s.date] = [0, 0, 0, 0, 0]; order.push(s.date); } s.esi.forEach(function (v, i) { days[s.date][i] += +v || 0; }); });
+    if (!order.length) return '<p class="tag">ยังไม่มีข้อมูล ESI ในช่วงนี้</p>';
+    var max = Math.max.apply(null, order.map(function (d) { return sum(days[d]); })), top = Math.ceil(max / 20) * 20 || 20;
+    var grid = [1, 0.5].map(function (f) { return '<div class="gl" style="bottom:' + f * 100 + '%"><span>' + Math.round(top * f) + '</span></div>'; }).join('');
+    return '<div class="cols-chart"><div class="plot">' + grid + order.map(function (d) {
+      var v = days[d], tot = sum(v), tip = thDate(d) + ' · รวม ' + tot + ' ราย | ' + v.map(function (x, i) { return 'ESI' + (i + 1) + ' ' + x; }).join(' · ');
+      return '<div class="col" data-tip="' + esc(tip) + '" tabindex="0"><div class="stk" style="height:' + (tot / top * 100) + '%">' + v.map(function (x, i) { return x ? '<i class="e' + (i + 1) + '" style="flex:' + x + '"></i>' : ''; }).join('') + '</div></div>';
+    }).join('') + '</div><div class="xl">' + order.map(function (d, i) { return '<span>' + (order.length <= 16 || i % Math.ceil(order.length / 12) === 0 ? thDate(d).split('/').slice(0, 2).join('/') : '') + '</span>'; }).join('') + '</div>' +
+      '<div class="lg">' + [1, 2, 3, 4, 5].map(function (i) { return '<span><i class="e' + i + '"></i>ESI ' + i + '</span>'; }).join('') + '</div></div>';
+  }
+  function tempChart(T) {
+    if (!T.length) return '<p class="tag">ยังไม่มีข้อมูลอุณหภูมิ</p>';
+    var c = st.cfg.temp, lo = Math.min(c.min - 1, Math.min.apply(null, T.map(function (x) { return x.v; }))), hi = Math.max(c.max + 1, Math.max.apply(null, T.map(function (x) { return x.v; })));
+    var W = 360, H = 150, L = 28, B = 18, y = function (v) { return 6 + (hi - v) / (hi - lo) * (H - B - 6); }, x = function (i) { return L + (T.length < 2 ? (W - L) / 2 : i * (W - L - 8) / (T.length - 1)); };
+    var pts = T.map(function (t, i) { return x(i).toFixed(1) + ',' + y(t.v).toFixed(1); }).join(' ');
+    return '<svg class="tc" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="อุณหภูมิตู้เย็นรายเวร">' +
+      '<rect class="band" x="' + L + '" y="' + y(c.max) + '" width="' + (W - L) + '" height="' + (y(c.min) - y(c.max)) + '"/>' +
+      [c.min, c.max].map(function (v) { return '<text x="' + (L - 4) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + v + '°</text>'; }).join('') +
+      '<line class="base" x1="' + L + '" x2="' + W + '" y1="' + (H - B) + '" y2="' + (H - B) + '"/>' +
+      '<polyline class="ln" points="' + pts + '"/>' +
+      T.map(function (t, i) { return '<circle class="' + (t.bad ? 'bad' : 'pt') + '" cx="' + x(i).toFixed(1) + '" cy="' + y(t.v).toFixed(1) + '" r="' + (t.bad ? 4.5 : 3) + '" data-tip="' + esc(slotLabel(t.s) + ' · ' + t.v.toFixed(1) + ' °C' + (t.bad ? ' นอกช่วง' + (t.fix ? ' · ' + t.fix : '') : '')) + '"/>'; }).join('') +
+      '<text x="' + L + '" y="' + (H - 4) + '">' + esc(slotLabel(T[0].s)) + '</text><text x="' + W + '" y="' + (H - 4) + '" text-anchor="end">' + esc(slotLabel(T[T.length - 1].s)) + '</text></svg>' +
+      '<div class="lg"><span><i class="bandk"></i>ช่วงที่ยอมรับ ' + c.min + '–' + c.max + ' °C</span><span><i class="badk"></i>นอกช่วง</span></div>';
+  }
+  function prodBars(slots) {
+    var rows = slots.filter(function (s) { return s.prod; }).slice().reverse();
+    if (!rows.length) return '<p class="tag">ยังไม่มีข้อมูล</p>';
+    return '<p class="tag">เส้นตั้ง = 110% · เขียว 90–110% · ส้ม ต่ำกว่า 90% · แดง เกิน 110%</p><div class="bars">' + rows.map(function (s) { var p = s.prod.pct;
+      return '<div class="bar" data-tip="' + esc(slotLabel(s) + ' · ผู้ป่วย ' + s.pts + ' · พยาบาล ' + s.prod.nurses + ' · ควรมี ' + s.prod.need) + '"><span>' + slotLabel(s) + '</span><div class="t"><i style="width:' + Math.min(p / 160 * 100, 100) + '%;background:' + col(p) + '"></i><s style="left:' + (110 / 160 * 100) + '%"></s></div><b>' + Math.round(p) + '%</b></div>'; }).join('') + '</div>';
+  }
+  // ----- tabs -----
+  function repOverview(A) {
+    var n = A.slots.length, rq = ['L', 'M1', 'M2', 'N', 'S'], full = A.slots.filter(function (s) { return rq.every(function (k) { return s[k]; }); }).length;
+    var pr = A.withE.filter(function (s) { return s.prod; }), avg = pr.length ? Math.round(sum(pr.map(function (s) { return s.prod.pct; })) / pr.length) : 0, over = pr.filter(function (s) { return s.prod.pct > 110; }).length;
+    var soon = Object.keys(A.exp).filter(function (k) { return (new Date(A.exp[k].date) - new Date()) / 864e5 < 30; }).length;
+    return '<div class="card full"><div class="tiles">' +
+      tile(n, 'เวรในช่วงนี้', thDate(st.rep.from) + ' – ' + thDate(st.rep.to)) + tile(pct(full, n) + '%', 'เวรที่ส่งเช็คครบ', full + '/' + n + ' เวร', full === n ? 'ok' : 'w') +
+      tile(sum(A.withE.map(function (s) { return s.pts; })), 'ผู้ป่วยรวม', A.withE.length ? 'เฉลี่ย ' + Math.round(sum(A.withE.map(function (s) { return s.pts; })) / A.withE.length) + ' ราย/เวร' : '') +
+      tile(avg + '%', 'Productivity เฉลี่ย', 'เกิน 110%: ' + over + ' เวร', avg > 110 ? 'bad' : avg < 90 ? 'w' : 'ok') +
+      tile(A.notReady.length, 'ครั้งที่อุปกรณ์/ยาไม่พร้อม', Object.keys(A.freq).length + ' รายการ', A.notReady.length ? 'bad' : 'ok') +
+      tile(A.narcBad.length, 'ยาเสพติดไม่ตรง', 'ครั้ง', A.narcBad.length ? 'bad' : 'ok') +
+      tile(A.temps.filter(function (t) { return t.bad; }).length, 'อุณหภูมินอกช่วง', 'จาก ' + A.temps.length + ' ครั้ง', A.temps.some(function (t) { return t.bad; }) ? 'bad' : 'ok') +
+      tile(soon, 'ยาใกล้หมดอายุ', 'ภายใน 30 วัน', soon ? 'w' : 'ok') + '</div></div>' +
+      '<div class="card full"><h3>ผู้ป่วยต่อวัน แยกตาม ESI</h3>' + esiColumns(A.slots) + '</div>' +
+      '<div class="card"><h3>อัตราการส่งข้อมูล</h3><p class="tag">จาก ' + n + ' เวร</p>' + hbars(['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return [TYPE_N[k], pct(A.rate[k], n), TYPE_N[k] + ': ส่ง ' + A.rate[k] + '/' + n + ' เวร']; }), '%', 100) + '</div>' +
+      '<div class="card"><h3>อุปกรณ์/ยาที่ไม่พร้อมบ่อย</h3>' + (Object.keys(A.freq).length ? hbars(topFreq(A, 6), ' ครั้ง') : '<p class="tag">ไม่มี</p>') + '</div>';
+  }
+  function topFreq(A, n) { return Object.keys(A.freq).sort(function (a, b) { return A.freq[b] - A.freq[a]; }).slice(0, n).map(function (k) { return [k, A.freq[k]]; }); }
+  function repHistory(A) {
+    var R = st.rep, f = R.filt, rows = A.hist.filter(function (h) { return !f || h.k === f; }), shown = rows.slice(0, 300);
+    return '<div class="card full"><div class="chips">' + [['', 'ทั้งหมด']].concat(Object.keys(TYPE_N).map(function (k) { return [k, TYPE_N[k]]; })).map(function (c) { return '<button class="chip ' + (f === c[0] ? 'on' : '') + '" data-hf="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="card full"><div class="sec"><h3 style="margin:0">ประวัติการตรวจเช็ค <span class="tag">' + rows.length + ' รายการ</span></h3></div><div class="tw"><table class="ht"><thead><tr><th>เวร</th><th>รายการ</th><th>ผู้ตรวจ</th><th>ผล</th></tr></thead><tbody>' +
+      shown.map(function (h, i) { var r = histResult(h), id = h.s.date + h.s.shift + h.k, op = R.open === id;
+        return '<tr class="hr" data-ho="' + id + '" tabindex="0"><td style="white-space:nowrap">' + slotLabel(h.s) + '</td><td>' + TYPE_N[h.k] + '</td><td>' + esc(h.r.name || '') + '</td><td><span class="pill ' + r[0] + '">' + esc(r[1]) + '</span> <span class="tag">' + (op ? '▴' : '▾') + '</span></td></tr>' +
+          (op ? '<tr><td colspan="4" class="hd">' + histDetail(h) + '<div class="tag">บันทึก ' + esc(new Date(h.r.ts).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })) + '</div></td></tr>' : ''); }).join('') +
+      '</tbody></table></div>' + (rows.length > shown.length ? '<p class="tag">แสดง 300 รายการล่าสุด ดาวน์โหลด CSV เพื่อดูทั้งหมด</p>' : '') + (rows.length ? '' : '<p class="tag">ไม่มีข้อมูลในช่วงนี้</p>') + '</div>';
+  }
+  function repItems(A) {
+    var ex = Object.keys(A.exp).map(function (k) { return A.exp[k]; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).slice(0, 25);
+    return '<div class="card"><h3>ไม่พร้อมใช้บ่อยที่สุด</h3>' + (Object.keys(A.freq).length ? hbars(topFreq(A, 10), ' ครั้ง') : '<p class="tag">ไม่มี</p>') + '</div>' +
+      '<div class="card"><h3>อุณหภูมิตู้เย็นรายเวร</h3>' + tempChart(A.temps) + '</div>' +
+      '<div class="card"><h3>วันหมดอายุที่ใกล้ที่สุด</h3>' + (ex.length ? '<div class="tw"><table><thead><tr><th>รายการ</th><th>หมวด</th><th>Exp</th><th></th></tr></thead><tbody>' + ex.map(function (e) { return '<tr><td>' + esc(e.item) + '</td><td>' + TYPE_N[e.type] + '</td><td>' + thDate(e.date) + '</td><td>' + expTag(e.date) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="tag">ยังไม่มีการบันทึกวันหมดอายุ</p>') + '</div>' +
+      '<div class="card"><h3>ยาเสพติด/HAD ไม่ตรง (' + A.narcBad.length + ')</h3>' + (A.narcBad.length ? A.narcBad.slice().reverse().slice(0, 30).map(function (b) { return '<div class="row"><div class="nm fm">' + esc(b.drug) + '<br><span class="q">' + esc(b.msg) + ' · ' + esc(b.name || '') + '</span></div><span class="tag">' + thDate(b.date) + ' ' + SH_S[b.shift] + '</span></div>'; }).join('') : '<p class="tag">ตรงทุกครั้ง</p>') + '</div>' +
+      '<div class="card full"><h3>รายการไม่พร้อมล่าสุด (' + A.notReady.length + ')</h3>' + (A.notReady.length ? '<div class="tw"><table><thead><tr><th>วันที่</th><th>รายการ</th><th>หมายเหตุ</th><th>ผู้ตรวจ</th></tr></thead><tbody>' + A.notReady.slice().reverse().slice(0, 50).map(function (x) { return '<tr><td>' + thDate(x.date) + ' ' + SH_S[x.shift] + '</td><td>' + esc(x.item) + '</td><td>' + esc(x.note) + '</td><td>' + esc(x.name || '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="tag">ไม่มี</p>') + '</div>';
+  }
+  function repPatients(A) {
+    var es = [0, 0, 0, 0, 0]; A.withE.forEach(function (s) { s.esi.forEach(function (v, i) { es[i] += +v || 0; }); });
+    var tot = sum(es), bySh = ['D', 'E', 'N'].map(function (sh) { var L = A.withE.filter(function (s) { return s.shift === sh; }); return [SH[sh].name, L.length ? Math.round(sum(L.map(function (s) { return s.pts; })) / L.length) : 0]; });
+    var need = ['D', 'E', 'N'].map(function (sh) { var L = A.withE.filter(function (s) { return s.shift === sh && s.prod; }); return [SH[sh].name, L.length ? Math.ceil(sum(L.map(function (s) { return s.prod.need; })) / L.length) : 0]; });
+    var sections = st.cfg.form.filter(function (sec) { return !sec.items.some(function (x) { return x.use; }); }).map(function (sec) {
+      var rows = sec.items.filter(function (x) { return x.k === 'c' && A.form[x.n]; }).map(function (x) { return [x.n, A.form[x.n]]; });
+      return rows.length ? '<div class="card"><h3>' + esc(sec.t) + '</h3>' + hbars(rows, '') + '</div>' : '';
+    }).join('');
+    var kp = st.cfg.kpi.filter(function (k) { return A.kpi[k[0]] && A.kpi[k[0]].n; });
+    return '<div class="card"><h3>สัดส่วน ESI</h3><p class="tag">ผู้ป่วยรวม ' + tot + ' ราย</p><div class="hb">' + es.map(function (v, i) { return '<div class="hbr" data-tip="ESI ' + (i + 1) + ': ' + v + ' ราย (' + pct(v, tot) + '%)" tabindex="0"><span class="hbl"><i class="sw e' + (i + 1) + '"></i>' + ESI_N[i] + '</span><span class="hbt"><i class="e' + (i + 1) + '" style="width:' + (tot ? v / Math.max.apply(null, es) * 100 : 0) + '%"></i></span><b>' + pct(v, tot) + '%</b></div>'; }).join('') + '</div></div>' +
+      '<div class="card"><h3>ผู้ป่วยเฉลี่ยต่อเวร</h3>' + hbars(bySh, ' ราย') + '<h3 style="margin-top:14px">พยาบาลที่ควรมีเฉลี่ย (ตามเกณฑ์)</h3>' + hbars(need, ' คน') + '<p class="tag">ใช้ประกอบการขออัตรากำลัง</p></div>' +
+      '<div class="card full"><h3>Productivity รายเวร</h3>' + prodBars(A.slots) + '</div>' + sections +
+      '<div class="card full"><h3>ตัวชี้วัดคุณภาพ (รวมทั้งช่วง)</h3>' + (kp.length ? '<div class="tw"><table><thead><tr><th>ตัวชี้วัด</th><th>ผล</th><th>เวรที่กรอก</th></tr></thead><tbody>' + kp.map(function (k) { var o = A.kpi[k[0]]; return '<tr><td>' + esc(k[0]) + '</td><td><b>' + (k[1] === 'f' ? o.a + '/' + o.b + ' (' + pct(o.a, o.b) + '%)' : o.c + ' ครั้ง') + '</b></td><td>' + o.n + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="tag">ยังไม่มีการกรอกตัวชี้วัด</p>') + '</div>' +
+      '<div class="card full"><h3>ความเสี่ยง / ปัญหาที่รายงาน (' + A.risks.length + ')</h3>' + (A.risks.length ? A.risks.slice().reverse().slice(0, 40).map(function (r) { return '<div class="row"><div class="nm fm">' + esc(r.text) + '<br><span class="q">' + esc(r.name || '') + '</span></div><span class="tag">' + thDate(r.date) + ' ' + SH_S[r.shift] + '</span></div>'; }).join('') : '<p class="tag">ไม่มี</p>') + '</div>' + weightsCard();
+  }
+  function repStaff(A) {
+    var S = st.rep.data.staff, pos = {}, rt = { head: 0, quality: 0, admin: 0 };
+    S.forEach(function (u) { pos[u.pos || 'ไม่ระบุ'] = (pos[u.pos || 'ไม่ระบุ'] || 0) + 1; (u.rights || []).forEach(function (r) { if (r in rt) rt[r]++; }); });
+    var avg = function (a) { return a.length ? (sum(a) / a.length).toFixed(1) : '–'; };
+    var ppl = Object.keys(A.person).sort(function (a, b) { return A.person[b].total - A.person[a].total; });
+    return '<div class="card"><h3>เจ้าหน้าที่ในระบบ (' + S.length + ' คน)</h3>' + hbars(Object.keys(pos).map(function (k) { return [k, pos[k]]; }), ' คน') +
+      '<p class="tag" style="margin-top:8px">หัวหน้าหน่วย ' + rt.head + ' · งานคุณภาพ ' + rt.quality + ' · Admin ' + rt.admin + '</p></div>' +
+      '<div class="card"><h3>อัตรากำลังเฉลี่ยต่อเวร</h3><p class="tag">จากสรุปเวรของ Inchart</p><div class="tw"><table><thead><tr><th>ตำแหน่ง</th><th>เช้า</th><th>บ่าย</th><th>ดึก</th></tr></thead><tbody>' +
+      Object.keys(A.staff).map(function (k) { var b = A.staff[k]; return '<tr><td>' + esc(k) + '</td><td>' + avg(b.D) + '</td><td>' + avg(b.E) + '</td><td>' + avg(b.N) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
+      '<div class="card full"><h3>จำนวนครั้งที่ส่งข้อมูล รายบุคคล</h3>' + (ppl.length ? '<div class="tw"><table><thead><tr><th>ชื่อ</th>' + ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return '<th>' + TYPE_N[k] + '</th>'; }).join('') + '<th>รวม</th></tr></thead><tbody>' +
+        ppl.map(function (n) { var p = A.person[n]; return '<tr><td>' + esc(n) + '</td>' + ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return '<td>' + (p[k] || '') + '</td>'; }).join('') + '<td><b>' + p.total + '</b></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="tag">ยังไม่มีข้อมูล</p>') + '</div>';
+  }
+  function reportView() {
+    var R = st.rep, A = R.agg;
+    var ranges = [[7, '7 วัน'], [14, '14 วัน'], [30, '30 วัน'], [90, '90 วัน']];
+    var ctl = '<div class="card full noprint rep-ctl"><div class="chips">' + ranges.map(function (r) { return '<button class="chip ' + (!R.custom && R.days === r[0] ? 'on' : '') + '" data-rd="' + r[0] + '">' + r[1] + '</button>'; }).join('') +
+      '<button class="chip ' + (R.custom ? 'on' : '') + '" data-act="rcustom">กำหนดเอง</button></div>' +
+      (R.custom ? '<div class="rng"><label>จาก <input class="i" type="date" id="rf" value="' + esc(R.from || '') + '"></label><label>ถึง <input class="i" type="date" id="rt" value="' + esc(R.to || '') + '"></label><button class="btn sm" data-act="rgo">แสดง</button></div>' : '') +
+      '<details class="xpd" ' + (R.xpo ? 'open' : '') + '><summary>ส่งออกไฟล์ Excel (CSV) / พิมพ์ PDF</summary><div class="xp"><button class="btn sm ghost" data-xp="shift">สรุปรายเวร</button><button class="btn sm ghost" data-xp="hist">ประวัติการตรวจ</button><button class="btn sm ghost" data-xp="nr">รายการไม่พร้อม</button><button class="btn sm ghost" data-xp="staff">เจ้าหน้าที่</button><button class="btn sm ghost" data-act="print">พิมพ์ / PDF</button></div></details></div>';
+    var body = !A ? '<div class="card full"><span class="spin"></span> กำลังรวบรวมข้อมูล…</div>' : [repOverview, repHistory, repItems, repPatients, repStaff][R.tab](A);
+    return topbar('รายงานและสถิติ', A ? thDate(R.from) + ' – ' + thDate(R.to) : 'หัวหน้าหน่วย · งานคุณภาพ · Admin', '<button class="btn sm ghost tb" data-act="toassign">‹ กลับ</button>') + chrome() +
+      '<div class="tabs noprint">' + REP_T.map(function (t, i) { return '<button class="' + (i === R.tab ? 'on' : '') + '" data-rtab="' + i + '">' + t + '</button>'; }).join('') + '</div>' +
+      '<div class="body cols">' + ctl + '<h2 class="ponly">' + REP_T[R.tab] + ' · ' + (A ? thDate(R.from) + ' – ' + thDate(R.to) : '') + '</h2>' + body + '</div>';
+  }
+  // ----- export -----
+  function csv(rows) { return '﻿' + rows.map(function (r) { return r.map(function (v) { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n'); }
+  function download(fn, text) {
+    var blob = new Blob([text], { type: 'text/csv;charset=utf-8' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = fn; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+    toast('ดาวน์โหลด ' + fn + ' แล้ว');
+  }
+  function exportCsv(kind) {
+    var R = st.rep, A = R.agg; if (!A) return;
+    var fn = 'ER-Samui-' + ({ shift: 'shift-summary', hist: 'check-history', nr: 'not-ready', staff: 'staff' })[kind] + '_' + R.from + '_' + R.to + '.csv', rows;
+    if (kind === 'shift') {
+      var items = []; st.cfg.form.forEach(function (sec) { sec.items.forEach(function (x) { if (x.k === 'c') items.push(x.n); }); });
+      rows = [['วันที่', 'เวร', 'ESI 1', 'ESI 2', 'ESI 3', 'ESI 4', 'ESI 5', 'ผู้ป่วยรวม (M3)', 'พยาบาล', 'ชม.การพยาบาล', 'Productivity %', 'ควรมีพยาบาล', 'อุปกรณ์/ยาไม่พร้อม', 'อุณหภูมิ °C'].concat(items).concat(['ความเสี่ยง'])];
+      A.slots.forEach(function (s) { var f = s.S ? s.S.p.f || {} : {};
+        rows.push([s.date, SH[s.shift].name].concat(s.esi || ['', '', '', '', '']).concat([s.pts, s.prod ? s.prod.nurses : '', s.prod ? s.prod.hours.toFixed(2) : '', s.prod ? Math.round(s.prod.pct) : '', s.prod ? s.prod.need : '', s.nr, s.T ? s.T.p.temp : '']).concat(items.map(function (k) { return f[k] != null ? f[k] : ''; })).concat([s.S ? s.S.p.risk || '' : ''])); });
+    } else if (kind === 'hist') {
+      rows = [['วันที่', 'เวร', 'รายการ', 'ผู้ตรวจ', 'ผล', 'รายละเอียด', 'เวลาบันทึก', 'แก้โดย Admin']];
+      A.hist.forEach(function (h) { var d = document.createElement('div'); d.innerHTML = histDetail(h); rows.push([h.s.date, SH[h.s.shift].name, TYPE_N[h.k], h.r.name, histResult(h)[1], d.textContent, h.r.ts, h.r.byAdmin ? 'ใช่' : '']); });
+    } else if (kind === 'nr') {
+      rows = [['วันที่', 'เวร', 'หมวด', 'รายการ', 'หมายเหตุ', 'ผู้ตรวจ']];
+      A.notReady.forEach(function (x) { rows.push([x.date, SH[x.shift].name, TYPE_N[x.type], x.item, x.note, x.name]); });
+      A.narcBad.forEach(function (x) { rows.push([x.date, SH[x.shift].name, 'ยาเสพติด/HAD', x.drug, x.msg, x.name]); });
+    } else {
+      rows = [['ชื่อ'].concat(['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return TYPE_N[k]; })).concat(['รวม'])];
+      Object.keys(A.person).forEach(function (n) { var p = A.person[n]; rows.push([n].concat(['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return p[k] || 0; })).concat([p.total])); });
+      rows.push([]); rows.push(['ตำแหน่ง', 'เฉลี่ยเวรเช้า', 'เฉลี่ยเวรบ่าย', 'เฉลี่ยเวรดึก']);
+      Object.keys(A.staff).forEach(function (k) { var b = A.staff[k], av = function (a) { return a.length ? (sum(a) / a.length).toFixed(1) : ''; }; rows.push([k, av(b.D), av(b.E), av(b.N)]); });
+    }
+    download(fn, csv(rows));
+  }
+  // ----- hover / tap tooltip for chart marks -----
+  (function () {
+    var tip = document.createElement('div'); tip.className = 'ctip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip);
+    var show = function (el, x, y) { tip.textContent = el.getAttribute('data-tip'); tip.style.display = 'block'; var w = tip.offsetWidth, h = tip.offsetHeight; tip.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, x - w / 2)) + 'px'; tip.style.top = Math.max(6, y - h - 12) + 'px'; };
+    document.addEventListener('pointermove', function (e) { var el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el, e.clientX, e.clientY); else tip.style.display = 'none'; });
+    document.addEventListener('pointerdown', function (e) { var el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el, e.clientX, e.clientY); else tip.style.display = 'none'; });
+    document.addEventListener('focusin', function (e) { var el = e.target.closest && e.target.closest('[data-tip]'); if (el) { var r = el.getBoundingClientRect(); show(el, r.left + r.width / 2, r.top); } else tip.style.display = 'none'; });
+    document.addEventListener('scroll', function () { tip.style.display = 'none'; }, true);
+  })();
 
   // ---------- main render ----------
   function render() {
@@ -346,6 +585,8 @@
     }
     else if (st.scr === 'pending') h = topbar('รออนุมัติ', esc(st.me.email)) + chrome() + '<div class="body narrow"><div class="card" style="text-align:center;padding:28px 16px"><h2>ส่งคำขอแล้ว</h2><p>เมื่อหัวหน้าหน่วยหรือ Admin อนุมัติแล้ว กด "ตรวจสอบอีกครั้ง"</p><button class="btn" data-act="recheck">ตรวจสอบอีกครั้ง</button><button class="btn ghost" data-act="logout" style="margin-top:8px">ออกจากระบบ</button></div></div>';
     else if (st.scr === 'assign') h = assignView();
+    else if (st.scr === 'pick') h = pickView();
+    else if (st.scr === 'report') h = reportView();
     else if (st.scr === 'dash') h = topbar('แดชบอร์ดภาระงาน', 'หัวหน้าหน่วย / Admin', '<button class="btn sm ghost tb" data-act="toassign">กลับ</button>') + chrome() + '<div class="body cols">' + historyCards() + weightsCard() + '</div>';
     else if (st.scr === 'admin') {
       var T = [['ผู้ใช้และสิทธิ์', admUsers], ['แก้เช็คลิสต์', admEdit], ['ทุก Role', admRoles], ['ประวัติ', admLog]], at = st.admin.tab;
@@ -364,8 +605,8 @@
     var me = st.me, open = me.open, P = st.pick;
     if (!P || !open.some(function (o) { return o.date === P.date && o.shift === P.shift; })) P = st.pick = { date: me.current.date, shift: me.current.shift, role: '' };
     var team = st.team || {}, night = P.shift === 'N';
-    var right = (perm() >= 1 ? '<button class="btn sm ghost tb" data-act="todash">แดชบอร์ด</button> ' : '') + (perm() >= 2 ? '<button class="btn sm ghost tb" data-act="toadmin">Admin</button>' : '');
-    return topbar('สวัสดี ' + esc(me.user.nick || me.user.name), 'เลือกเวรและหน้าที่ของคุณ', '<div style="text-align:right">' + right + '</div>') + chrome() + '<div class="body narrow"><h3>เวร</h3><div class="grid3">' +
+    var right = (me.via ? '<button class="btn sm ghost tb" data-act="switchuser">เปลี่ยนคน</button> ' : '') + (perm() >= 1 ? '<button class="btn sm ghost tb" data-act="toreport">รายงาน</button> ' : '') + (perm() >= 2 ? '<button class="btn sm ghost tb" data-act="toadmin">Admin</button>' : '');
+    return topbar('สวัสดี ' + esc(me.user.nick || me.user.name), me.via ? 'ใช้งานผ่านคอมพิวเตอร์กลาง ER' : 'เลือกเวรและหน้าที่ของคุณ', '<div style="text-align:right">' + right + '</div>') + chrome() + '<div class="body narrow"><h3>เวร</h3><div class="grid3">' +
       open.map(function (o) { return '<button class="opt ' + (o.date === P.date && o.shift === P.shift ? 'on' : '') + '" data-pick="' + o.date + '|' + o.shift + '"><b>' + SH[o.shift].name.replace('เวร', '') + '</b><span>' + SHIFT_T[o.shift] + '<br>' + thDate(o.date) + '</span></button>'; }).join('') +
       '</div><p class="tag">ระบบเลือกเวรตามเวลาปัจจุบันให้แล้ว เปลี่ยนได้ถ้ามาก่อนเวลา</p><h3>หน้าที่ (Assign)</h3><div style="display:grid;gap:8px">' +
       C.ROLES.map(function (k) {
@@ -422,6 +663,15 @@
     if (act === 'logout') { sendDirty(); API.logout(); LS.del('me'); st.work = null; LS.del('work'); st.me = null; st.scr = 'login'; return render(); }
     if (d.rpos) { st.reg.pos = +d.rpos; return render(); }
     if (act === 'register') { if (!st.reg.name.trim()) return toast('กรุณากรอกชื่อ-นามสกุล'); st.busy = true; render(); return API.call('register', { name: st.reg.name, nick: st.reg.nick, pos: POS[st.reg.pos] }).then(function () { return API.call('me'); }).then(function (me) { afterMe(me); }, fail); }
+    if (d.as) { st.busy = true; return API.call('actAs', { email: d.as }).then(function (me) { st.busy = false; LS.del('work'); st.work = null; afterMe(me); }, fail); }
+    if (d.rtab) { st.rep.tab = +d.rtab; st.rep.open = null; return render(); }
+    if (d.rd) { st.rep.days = +d.rd; st.rep.custom = 0; loadReport(); return render(); }
+    if (act === 'rcustom') { st.rep.custom = 1; return render(); }
+    if (act === 'rgo') { st.rep.from = $('#rf').value; st.rep.to = $('#rt').value; if (!st.rep.from || !st.rep.to) return toast('กรุณาเลือกวันที่'); loadReport(); return render(); }
+    if (d.xp) return exportCsv(d.xp);
+    if (act === 'print') return window.print();
+    if (d.hf != null && st.scr === 'report') { st.rep.filt = d.hf; st.rep.open = null; return render(); }
+    if (act === 'switchuser') { sendDirty(); return openPick(); }
     if (act === 'recheck') { return API.call('me').then(function (me) { afterMe(me); }, fail); }
     if (d.pick) { var p = d.pick.split('|'); st.pick = { date: p[0], shift: p[1], role: '' }; loadTeam(); return render(); }
     if (d.role) { st.pick.role = d.role; return render(); }
@@ -430,7 +680,7 @@
       return API.call('claim', P).then(function (r) { st.busy = false; return enterWork({ date: P.date, shift: P.shift, role: P.role, end: r.end }); }, function (e) { loadTeam(); fail(e); });
     }
     if (act === 'toassign') { st.scr = 'assign'; st.work = null; loadTeam(); return render(); }
-    if (act === 'todash') { st.scr = 'dash'; loadDash(14); return render(); }
+    if (act === 'todash' || act === 'toreport') { st.scr = 'report'; st.rep.tab = st.rep.tab || 0; loadReport(); return render(); }
     if (act === 'toadmin') { st.scr = 'admin'; st.work = null; st.sh = null; loadAdminTab(); return render(); }
     // --- work ---
     if (d.tab) { st.tab = +d.tab; if (tabsFor(w)[st.tab].k === 'D' && perm() >= 1 && !st.dash) loadDash(7); return render(); }
@@ -455,12 +705,14 @@
     // --- dashboard weights ---
     if (d.w) { st.wedit.weights[+d.w] = Math.max(0, Math.round((st.wedit.weights[+d.w] + +d.d) * 100) / 100); render.keep = true; return render(); }
     if (d.hr) { st.wedit.hrs = Math.max(1, st.wedit.hrs + +d.hr); render.keep = true; return render(); }
-    if (act === 'saveweights') { var cw = clone(st.cfg); cw.weights = st.wedit.weights; cw.hrs = st.wedit.hrs; return API.call('saveConfig', { config: cw, note: 'ปรับเกณฑ์ภาระงาน' }).then(function (r) { st.cfg = r.config; st.version = r.version; st.wedit = null; toast('บันทึกเกณฑ์แล้ว'); render(); }, fail); }
+    if (act === 'saveweights') { var cw = clone(st.cfg); cw.weights = st.wedit.weights; cw.hrs = st.wedit.hrs; return API.call('saveConfig', { config: cw, note: 'ปรับเกณฑ์ภาระงาน' }).then(function (r) { st.cfg = r.config; st.version = r.version; st.wedit = null; if (st.rep.data) st.rep.agg = aggregate(st.rep.data); toast('บันทึกเกณฑ์แล้ว'); render(); }, fail); }
     // --- admin ---
     var A = st.admin, reloadUsers = function () { return API.call('users').then(function (r) { A.users = r.users; render(); }); };
     if (d.atab) { A.tab = +d.atab; loadAdminTab(); return render(); }
     if (d.ap) return API.call('setUser', { email: d.ap, status: 'active' }).then(reloadUsers, fail);
-    if (d.perm) return API.call('setUser', { email: d.perm, perm: +d.v }).then(reloadUsers, fail);
+    if (d.right) { var ru = A.users.filter(function (x) { return x.email === d.right; })[0], rr = (ru.rights || []).slice(), ri = rr.indexOf(d.v);
+      if (ri >= 0) rr.splice(ri, 1); else if (d.v === 'shared') rr = ['shared']; else { rr = rr.filter(function (x) { return x !== 'shared'; }); rr.push(d.v); }
+      return API.call('setUser', { email: d.right, rights: rr }).then(reloadUsers, fail); }
     if (d.sus) { var u = A.users.filter(function (x) { return x.email === d.sus; })[0]; return API.call('setUser', { email: d.sus, status: u.status === 'active' ? 'suspended' : 'active' }).then(reloadUsers, fail); }
     if (d.askdel) { A.del = d.askdel; return render(); }
     if (act === 'delno') { A.del = null; return render(); }
@@ -488,9 +740,12 @@
     if (d.ash) { A.shift = d.ash; return render(); }
     if (d.asrole) { A.date = $('#adate').value || A.date; return enterWork({ date: A.date, shift: A.shift, role: d.asrole, adm: 1 }); }
   });
+  document.addEventListener('click', function (ev) { var tr = ev.target.closest && ev.target.closest('tr[data-ho]'); if (!tr) return; st.rep.open = st.rep.open === tr.dataset.ho ? null : tr.dataset.ho; render.keep = true; render(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key !== 'Enter') return; var tr = ev.target.closest && ev.target.closest('tr[data-ho]'); if (tr) tr.click(); });
   document.addEventListener('input', function (ev) {
     var t = ev.target, d = t.dataset;
     if (d.rg) st.reg[d.rg] = t.value;
+    if (d.pq) { st.pickq = t.value; var pos = t.selectionStart; render(); var pi = $('#pq'); if (pi) { pi.focus(); try { pi.setSelectionRange(pos, pos); } catch (e) {} } }
     if (d.note) { var p = d.note.split('|'); draft(p[0]).note[p[1]] = t.value; touch(p[0]); }
     if (d.fix) { draft('T').fix = t.value; touch('T'); }
     if (d.risk) { draft('S').risk = t.value; touch('S'); }
@@ -521,7 +776,7 @@
     }
     if (t.id === 'adate') st.admin.date = t.value;
   });
-  document.addEventListener('toggle', function (ev) { var s = ev.target.dataset && ev.target.dataset.sec; if (s !== undefined) st.open[s] = ev.target.open; }, true);
+  document.addEventListener('toggle', function (ev) { var s = ev.target.dataset && ev.target.dataset.sec; if (s !== undefined) st.open[s] = ev.target.open; if (ev.target.classList.contains('xpd')) st.rep.xpo = ev.target.open; }, true);
   function loadTeam() {
     var P = st.pick || (st.me && { date: st.me.current.date, shift: st.me.current.shift }); if (!P) return;
     API.call('shift', P).then(function (sh) { st.team = sh.team; if (st.scr === 'assign') render(); }, function () {});
@@ -530,7 +785,7 @@
   var _afterMe = afterMe; afterMe = function (me, fromCache, quiet) { _afterMe(me, fromCache, quiet); if (st.scr === 'assign' && !me.team && !quiet) loadTeam(); };
 
   // ---------- phone/browser back button ----------
-  var DEEP = { work: 1, dash: 1, admin: 1 };
+  var DEEP = { work: 1, dash: 1, admin: 1, report: 1 };
   function syncHistory() {
     if (!window.history || !history.pushState) return;
     var cur = history.state && history.state.s;
@@ -539,7 +794,7 @@
   }
   window.addEventListener('popstate', function () {
     if (st.scr === 'work') { if (st.work && st.work.adm) { st.scr = 'admin'; st.work = null; st.sh = null; loadAdminTab(); return render(); } return backToAssign(); }
-    if (st.scr === 'dash' || st.scr === 'admin') { st.scr = 'assign'; st.work = null; loadTeam(); return render(); }
+    if (st.scr === 'dash' || st.scr === 'admin' || st.scr === 'report') { st.scr = 'assign'; st.work = null; loadTeam(); return render(); }
   });
 
   // ---------- in-app browsers (LINE, Facebook, Instagram…) block Google sign-in ----------

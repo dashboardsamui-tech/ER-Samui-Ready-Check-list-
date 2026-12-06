@@ -32,17 +32,41 @@ var ErApi = (function () {
       store.append(U, ['staff.demo@gmail.com', 'วิภาวี ทะเลงาม', 'วิ', 'พยาบาลวิชาชีพ', 0, 'active', iso]);
       store.append(U, ['koi.demo@gmail.com', 'ก้อย ศรีทอง', 'ก้อย', 'พยาบาลเทคนิค', 0, 'active', iso]);
       store.append(U, ['fai.demo@gmail.com', 'ธนพร ใจดี', 'ฝ้าย', 'พยาบาลวิชาชีพ', 0, 'pending', iso]);
+      store.append(U, ['quality.demo@gmail.com', 'พิมพ์ชนก รักษ์ดี', 'พิมพ์', 'พยาบาลวิชาชีพ', 'quality', 'active', iso]);
+      store.append(U, ['er.shared.demo@gmail.com', 'คอมพิวเตอร์กลาง ER', '', '', 'shared', 'active', iso]);
       // a teammate already holds M2 in the current shift, and 14 past days of triage counts for the dashboard
       var cur = ErCore.currentShift(ctx.now);
       store.append(ErCore.TABLES.ASSIGN, [cur.date, cur.shift, 'M2', 'koi.demo@gmail.com', 'ก้อย ศรีทอง (ก้อย)', iso]);
       var seed = 7, rnd = function () { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+      var cfg = ErCore.defaultConfig(), R = ErCore.TABLES.RECORDS, ppl = ['วิภาวี ทะเลงาม (วิ)', 'ก้อย ศรีทอง (ก้อย)', 'สุดารัตน์ แก้วใส (สุ)', 'กมลวรรณ ศรีสมุย (แนน)'];
+      var who = function () { return ppl[Math.floor(rnd() * ppl.length)]; };
+      var rec = function (date, sh, role, type, p) { store.rows(R).push([iso, date, sh, role, type, 'demo@gmail.com', who(), 0, JSON.stringify(p)]); };
+      var chk = function (list, miss) {
+        var o = { chk: {}, note: {}, exp: {} };
+        list.items.forEach(function (x) { [x.n].concat(x.sub.map(function (s) { return x.n + '>' + s; })).forEach(function (k) {
+          if (rnd() < miss) { o.chk[k] = 'n'; o.note[k] = 'ส่งซ่อม / แจ้งพัสดุ'; } else if (rnd() > 0.03) o.chk[k] = 'y'; }); });
+        return o;
+      };
+      var pick = function (lo, hi) { return lo + Math.floor(rnd() * (hi - lo + 1)); };
       for (var d = 14; d >= 1; d--) {
         var date = ErCore.ymd(new Date(Date.parse(cur.date + 'T00:00:00Z') - d * 86400000));
         [['D', 45], ['E', 58], ['N', 28]].forEach(function (x) {
-          var n = Math.round(x[1] * (0.8 + rnd() * 0.5));
-          var esi = [.02, .1, .4, .35, .13].map(function (p) { return Math.round(n * p * (0.7 + rnd() * 0.6)); });
-          store.append(ErCore.TABLES.RECORDS, [iso, date, x[0], 'M3', 'E', 'staff.demo@gmail.com', 'ตัวอย่าง', 0, JSON.stringify({ esi: esi })]);
-          store.append(ErCore.TABLES.RECORDS, [iso, date, x[0], 'Inchart', 'S', 'head.demo@gmail.com', 'ตัวอย่าง', 0, JSON.stringify({ f: { 'จำนวนพยาบาล': 5 } })]);
+          var sh = x[0], n = Math.round(x[1] * (0.8 + rnd() * 0.5));
+          var esi = [.02, .1, .4, .35, .13].map(function (p) { return Math.round(n * p * (0.7 + rnd() * 0.6)); }), tot = esi.reduce(function (a, b) { return a + b; }, 0);
+          rec(date, sh, 'M3', 'E', { esi: esi });
+          var L = chk(cfg.lists.L, 0.02); cfg.lists.L.items.forEach(function (it, i) { L.exp[it.n] = ErCore.ymd(new Date(Date.now() + (i * 23 - 20) * 86400000)); });
+          rec(date, sh, 'Leader', 'L', L);
+          rec(date, sh, 'Leader', 'T', { temp: rnd() < 0.06 ? 8.5 : Math.round((3 + rnd() * 3.5) * 10) / 10, fix: '' });
+          if (sh !== 'N' || rnd() < 0.9) rec(date, sh, sh === 'N' ? 'Leader' : 'M1', 'M1', chk(cfg.lists.M1, 0.03));
+          if (rnd() < 0.93) rec(date, sh, 'M2', 'M2', chk(cfg.lists.M2, 0.025));
+          var nc = {}; cfg.narc.forEach(function (z) { var u = rnd() < 0.3 ? 1 : 0; nc[z.n] = { l: z.t - u, u: u, y: rnd() < 0.04 ? 0 : u }; });
+          rec(date, sh, 'Inchart', 'N', { nc: nc, exp: {} });
+          var f = { 'แพทย์ EP': pick(1, 2), 'แพทย์ Intern': pick(1, 3), 'พยาบาล': sh === 'N' ? pick(4, 5) : pick(5, 7), 'Paramedic': pick(0, 2), 'AEMT': pick(0, 1), 'PN': pick(0, 1), 'NA': pick(1, 2), 'จำนวนผู้ป่วยทั้งหมด': tot };
+          var walk = Math.round(tot * 0.6), ems = Math.round(tot * 0.15), opd = Math.round(tot * 0.1), ref = tot - walk - ems - opd;
+          f['Walk-in case'] = walk; f['EMS case'] = ems; f['Case ที่รับมาจาก OPD'] = opd; f['รพ.เกาะพะงัน'] = Math.max(0, ref - 1); f['รพ.เกาะเต่า'] = ref > 0 ? 1 : 0;
+          f['อุบัติเหตุจราจร'] = pick(2, 8); f['STEMI ทั้งหมด'] = pick(0, 1); f['Stroke ทั้งหมด'] = pick(0, 2); f['Sepsis ทั้งหมด'] = pick(0, 3);
+          var adm = Math.round(tot * 0.2), rfo = pick(0, 3); f['Admit'] = adm; f['Refer out'] = rfo; f['Dead at ER'] = rnd() < 0.05 ? 1 : 0; f['Discharge'] = tot - adm - rfo - f['Dead at ER'];
+          rec(date, sh, 'Inchart', 'S', { f: f, opt: {}, risk: rnd() < 0.15 ? 'ผู้ป่วยล้น เตียงไม่พอช่วงหัวค่ำ' : '', kpi: { 'EKG ภายใน 10 นาที ในผู้ป่วยเจ็บหน้าอก': [String(pick(2, 4)), '4'], 'Over triage': String(pick(0, 2)), 'Under triage': String(pick(0, 1)) } });
         });
       }
       save();
@@ -53,6 +77,8 @@ var ErApi = (function () {
     { e: 'admin.demo@gmail.com', label: 'กมลวรรณ (Admin)' },
     { e: 'head.demo@gmail.com', label: 'สุดารัตน์ (หัวหน้าหน่วย)' },
     { e: 'staff.demo@gmail.com', label: 'วิภาวี (เจ้าหน้าที่)' },
+    { e: 'quality.demo@gmail.com', label: 'พิมพ์ชนก (งานคุณภาพ)' },
+    { e: 'er.shared.demo@gmail.com', label: 'คอมพิวเตอร์กลาง ER (บัญชีกลาง)' },
     { e: 'new.demo@gmail.com', label: 'ผู้ใช้ใหม่ (ยังไม่สมัคร)' }
   ];
   function demoCall(action, data, auth) {
@@ -65,8 +91,9 @@ var ErApi = (function () {
           if (action === 'login') { email = auth.idToken; var me = ErCore.handle(demo, { now: now }, email, 'me', {}); me.session = JSON.stringify({ e: email, x: now.getTime() + 10 * 3600000 }); return ok(me); }
           var s = JSON.parse(auth.session || 'null'); if (!s) throw codeErr('no_auth', 'กรุณาเข้าสู่ระบบ');
           if (now.getTime() > s.x) throw codeErr('expired', 'หมดเวรแล้ว');
-          var res = ErCore.handle(demo, { now: now }, s.e, action, data);
-          if (action === 'claim') res.session = JSON.stringify({ e: s.e, x: res.sessionExp });
+          var res = ErCore.handle(demo, { now: now, via: s.as ? s.e : null }, s.as || s.e, action, data);
+          if (action === 'claim') res.session = JSON.stringify({ e: s.e, as: s.as, x: res.sessionExp });
+          if (action === 'actAs') res.session = JSON.stringify({ e: s.e, as: res.as, x: now.getTime() + 10 * 3600000 });
           ok(JSON.parse(JSON.stringify(res)));
         } catch (e) { bad(e); }
       }, 120);

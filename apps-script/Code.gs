@@ -56,16 +56,19 @@ function route(req) {
     me.session = signSession(email, now.getTime() + hours * 3600000);
     return me;
   }
-  email = verifySession(req.session);
-  var writes = { register: 1, claim: 1, submit: 1, setUser: 1, addUser: 1, deleteUser: 1, saveConfig: 1 };
+  var auth = verifySession(req.session);         // {e: signed-in Gmail, as: person picked on a shared ward account}
+  email = auth.as || auth.e;
+  var ctx = { now: now, via: auth.as ? auth.e : null };
+  var writes = { register: 1, claim: 1, submit: 1, setUser: 1, addUser: 1, deleteUser: 1, saveConfig: 1, actAs: 1 };
   var lock = null;
   if (writes[action]) { lock = LockService.getScriptLock(); lock.waitLock(20000); }
   try {
     var store = sheetStore();
-    var res = ErCore.handle(store, { now: now }, email, action, req.data || {});
+    var res = ErCore.handle(store, ctx, email, action, req.data || {});
     store.flush();
-    if (action === 'claim' && res.sessionExp) res.session = signSession(email, Math.min(res.sessionExp, now.getTime() + SESSION_HOURS_MAX * 3600000));
-    if (action === 'register') res.session = signSession(email, now.getTime() + SESSION_HOURS_PENDING * 3600000);
+    if (action === 'claim' && res.sessionExp) res.session = signSession(auth.e, Math.min(res.sessionExp, now.getTime() + SESSION_HOURS_MAX * 3600000), auth.as);
+    if (action === 'register') res.session = signSession(auth.e, now.getTime() + SESSION_HOURS_PENDING * 3600000);
+    if (action === 'actAs') res.session = signSession(auth.e, now.getTime() + SESSION_HOURS_MAX * 3600000, res.as);
     return res;
   } finally { if (lock) lock.releaseLock(); }
 }
@@ -86,8 +89,9 @@ function verifyGoogleToken(idToken) {
   cache.put(key, email, 600);
   return email;
 }
-function signSession(email, exp) {
-  var body = Utilities.base64EncodeWebSafe(JSON.stringify({ e: email, x: exp }));
+function signSession(email, exp, as) {
+  var o = { e: email, x: exp }; if (as) o.as = as;
+  var body = Utilities.base64EncodeWebSafe(JSON.stringify(o));
   return body + '.' + mac(body);
 }
 function verifySession(tok) {
@@ -96,7 +100,7 @@ function verifySession(tok) {
   if (mac(p[0]) !== p[1]) throw codeErr('no_auth', 'กรุณาเข้าสู่ระบบใหม่');
   var s = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(p[0])).getDataAsString());
   if (Date.now() > s.x) throw codeErr('expired', 'หมดเวรแล้ว ระบบออกจากระบบให้อัตโนมัติ');
-  return s.e;
+  return { e: s.e, as: s.as || null };
 }
 function mac(body) {
   var secret = PropertiesService.getScriptProperties().getProperty('SESSION_SECRET');
