@@ -3,7 +3,7 @@
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var API = ErApi, LS = API.LS, C = ErCore;
+  var API = ErApi, LS = API.LS, C = ErCore, CL = C.CHECK_LISTS;
   var UA = navigator.userAgent || '', IN_APP = /\bLine\/|FBAN|FBAV|FB_IAB|FBIOS|Instagram|MicroMessenger|KAKAOTALK|musical_ly|BytedanceWebview|; wv\)/i.test(UA);
   // LINE opens the page in the phone's own browser when asked
   if (/\bLine\//i.test(UA) && !/[?&]openExternalBrowser=1/.test(location.search)) { location.replace(location.pathname + (location.search ? location.search + '&' : '?') + 'openExternalBrowser=1' + location.hash); return; }
@@ -92,7 +92,7 @@
     var r = w.role, night = w.shift === 'N';
     if (r === 'Leader') return night ? [{ l: 'ยา + ห้อง Negative', g: ['L', 'M1'] }, { l: 'อุณหภูมิตู้เย็น', k: 'T' }] : [{ l: 'ยาตู้เย็น', g: ['L'] }, { l: 'อุณหภูมิตู้เย็น', k: 'T' }];
     if (r === 'M1') return night && !w.adm ? [{ l: 'ห้อง Negative', k: 'X' }] : [{ l: 'ห้อง Negative', g: ['M1'] }];
-    if (r === 'M2') return [{ l: 'อุปกรณ์ Resuscitation', g: ['M2'] }];
+    if (r === 'M2') return [{ l: 'อุปกรณ์ Resuscitation', g: ['M2'] }, { l: 'ยาฉุกเฉิน', g: ['MD'] }];
     if (r === 'M3') return [{ l: 'นับผู้ป่วย Triage', k: 'E' }];
     return [{ l: 'ยาเสพติด/HAD', k: 'N' }, { l: 'ภาพรวมเวร', k: 'O' }, { l: 'สรุปเวร', k: 'S' }, { l: 'ภาระงาน', k: 'D' }];
   }
@@ -108,14 +108,14 @@
     var saved = LS.get(dkey(t), null), latest = st.sh && st.sh.latest[t], prevExp = st.sh && st.sh.exp && st.sh.exp[t];
     var d = saved || (latest ? clone(latest.payload) : null);
     if (!d) {
-      if (t === 'L' || t === 'M1' || t === 'M2') d = { chk: {}, note: {}, exp: clone(prevExp || {}) };
+      if (CL.indexOf(t) >= 0) d = { chk: {}, note: {}, exp: clone(prevExp || {}) };
       else if (t === 'T') d = { temp: null, fix: '' };
       else if (t === 'E') d = { esi: [0, 0, 0, 0, 0] };
       else if (t === 'N') { d = { nc: {}, exp: clone(prevExp || {}) }; st.cfg.narc.forEach(function (x) { d.nc[x.n] = { l: x.t, u: 0, y: 0 }; }); }
       else if (t === 'S') d = { f: {}, opt: {}, risk: '', kpi: {} };
     }
     d.chk = d.chk || {}; d.note = d.note || {}; d.exp = d.exp || {}; d.nc = d.nc || {}; d.f = d.f || {}; d.opt = d.opt || {}; d.kpi = d.kpi || {};
-    if (prevExp && (t === 'L' || t === 'M1' || t === 'M2' || t === 'N')) Object.keys(prevExp).forEach(function (k) { if (!d.exp[k] && prevExp[k]) d.exp[k] = prevExp[k]; }); // Exp dates stay until someone changes them
+    if (prevExp && (CL.indexOf(t) >= 0 || t === 'N')) Object.keys(prevExp).forEach(function (k) { if (!d.exp[k] && prevExp[k]) d.exp[k] = prevExp[k]; }); // Exp dates stay until someone changes them
     return (st.drafts[t] = d);
   }
   function touch(t) { st.dirty[t] = 1; LS.set(dkey(t), st.drafts[t]); }
@@ -162,7 +162,8 @@
     g.forEach(function (t) {
       var l = st.cfg.lists[t], pp = progOf(t);
       h += '<div class="card full"><div class="sec"><h3 style="margin:0">' + esc(l.title) + ' <span class="tag">' + pp[0] + '/' + pp[1] + '</span></h3><button class="btn sm ghost" data-all="' + t + '">พร้อมทั้งหมด</button></div>' + (l.items.some(function (x) { return +x.e; }) ? '<p class="tag" style="margin:0 0 4px">วัน Exp ที่กรอกไว้จะติดไปทุกเวรอัตโนมัติ แก้เฉพาะเมื่อเปลี่ยนล็อตยา</p>' : '') + '<div class="lst">';
-      l.items.forEach(function (x) { var g = row(t, x.n, x.n, x.q, 0, +x.e || 0); x.sub.forEach(function (s) { g += row(t, x.n + '>' + s, s, '', 1, 0); }); h += '<div class="grp">' + g + '</div>'; });
+      var lastG = null;
+      l.items.forEach(function (x) { if (x.g && x.g !== lastG) h += '<h4 class="grph">' + esc(x.g) + '</h4>'; lastG = x.g || lastG; var g = row(t, x.n, x.n, x.q, 0, +x.e || 0); x.sub.forEach(function (s) { g += row(t, x.n + '>' + s, s, '', 1, 0); }); h += '<div class="grp">' + g + '</div>'; });
       h += '</div></div>';
     });
     return h;
@@ -197,9 +198,9 @@
     var sh = st.sh || { team: {}, latest: {} }, L = sh.latest, night = st.work.shift === 'N';
     var pr = function (t) { var x = L[t]; return x ? progOf(t, x.payload) : null; };
     var who = function (r) { return sh.team[r] ? sh.team[r].name : 'ยังไม่มีคนรับ'; };
-    var rows = [['Leader', pr('L'), who('Leader') + (L.T && L.T.payload.temp != null ? ' · ตู้เย็น ' + L.T.payload.temp.toFixed(1) + ' °C' : '')], ['M1', pr('M1'), night ? 'ตรวจโดย Leader (เวรดึก)' : who('M1')], ['M2', pr('M2'), who('M2')], ['M3', null, who('M3') + (L.E ? ' · ผู้ป่วย ' + L.E.payload.esi.reduce(function (a, b) { return a + b; }, 0) + ' ราย' : '')]];
+    var rows = [['Leader', pr('L'), who('Leader') + (L.T && L.T.payload.temp != null ? ' · ตู้เย็น ' + L.T.payload.temp.toFixed(1) + ' °C' : '')], ['M1', pr('M1'), night ? 'ตรวจโดย Leader (เวรดึก)' : who('M1')], ['M2', pr('M2'), who('M2')], ['M2 ยา', pr('MD'), who('M2')], ['M3', null, who('M3') + (L.E ? ' · ผู้ป่วย ' + L.E.payload.esi.reduce(function (a, b) { return a + b; }, 0) + ' ราย' : '')]];
     var nr = [];
-    ['L', 'M1', 'M2'].forEach(function (t) { if (!L[t]) return; var p = L[t].payload; Object.keys(p.chk || {}).forEach(function (k) { if (p.chk[k] === 'n') nr.push([k.replace('>', ' › '), p.note && p.note[k]]); }); });
+    CL.forEach(function (t) { if (!L[t]) return; var p = L[t].payload; Object.keys(p.chk || {}).forEach(function (k) { if (p.chk[k] === 'n') nr.push([k.replace('>', ' › '), p.note && p.note[k]]); }); });
     var nd = draft('N');
     return '<div class="card"><div class="sec"><h3 style="margin:0">สถานะการเช็คของเวร</h3><button class="btn sm ghost" data-act="refresh">รีเฟรช</button></div>' +
       rows.map(function (r) { return '<div class="row"><div class="nm">' + r[0] + '<br><span class="q">' + esc(r[2]) + '</span></div><div>' + (r[1] ? (r[1][0] === r[1][1] ? '<span class="pill ok">ครบ ' + r[1][1] + '</span>' : '<span class="pill w">' + r[1][0] + '/' + r[1][1] + '</span>') : (r[0] !== 'M3' ? '<span class="pill bad">ยังไม่ส่ง</span>' : '')) + '</div></div>'; }).join('') + '</div>' +
@@ -263,7 +264,7 @@
   function loadDash(days) { st.dash = null; API.call('dashboard', { days: days || 14 }).then(function (d) { d.days = days || 14; st.dash = d; render(); }, fail); }
 
   // ---------- admin ----------
-  var LISTS = { L: ['ยาตู้เย็น (Leader)', 'it'], M1: ['ห้อง Negative (M1)', 'it'], M2: ['Resuscitation (M2)', 'it'], N: ['ยาเสพติด/HAD', 'narc'], F: ['สรุปเวร', 'form'], K: ['ตัวชี้วัด', 'kpi'], X: ['ค่าอื่นๆ', 'x'] };
+  var LISTS = { L: ['ยาตู้เย็น (Leader)', 'it'], M1: ['ห้อง Negative (M1)', 'it'], M2: ['Resuscitation (M2)', 'it'], MD: ['ยาฉุกเฉิน (M2)', 'it'], N: ['ยาเสพติด/HAD', 'narc'], F: ['สรุปเวร', 'form'], K: ['ตัวชี้วัด', 'kpi'], X: ['ค่าอื่นๆ', 'x'] };
   function editArr(k) { var c = st.admin.edit; if (k === 'F') { var f = c.form[st.admin.fsec]; return f ? f.items : []; } return k === 'N' ? c.narc : k === 'K' ? c.kpi : k === 'X' ? [] : c.lists[k].items; }
   function stepper(attr, i, v) { return '<div class="step sm"><button ' + attr + '="' + i + '" data-d="-1" aria-label="ลด">−</button><output>' + v + '</output><button ' + attr + '="' + i + '" data-d="1" aria-label="เพิ่ม">+</button></div>'; }
   function uniqName(base) { var all = {}; st.admin.edit.form.forEach(function (s) { s.items.forEach(function (x) { all[x.n] = 1; }); }); var n = base, j = 2; while (all[n]) n = base + ' ' + j++; return n; }
@@ -316,7 +317,7 @@
     var arr = editArr(k);
     var rows = arr.map(function (x, i) {
       var nm = ty === 'kpi' ? x[0] : x.n, extra = '';
-      if (ty === 'it') extra = '<div class="ef"><label>จำนวน</label>' + stepper('data-q', i, x.q) + '</div><div class="ef"><label>ช่อง Exp</label>' + stepper('data-ex', i, +x.e || 0) + '</div><div class="ef grow"><label>อุปกรณ์ย่อย (คั่นด้วย ,)</label><input class="i" data-sub="' + i + '" value="' + esc(x.sub.join(', ')) + '"></div>';
+      if (ty === 'it') extra = '<div class="ef"><label>จำนวน</label>' + stepper('data-q', i, x.q) + '</div><div class="ef"><label>ช่อง Exp</label>' + stepper('data-ex', i, +x.e || 0) + '</div><div class="ef grow"><label>อุปกรณ์ย่อย (คั่นด้วย ,)</label><input class="i" data-sub="' + i + '" value="' + esc(x.sub.join(', ')) + '"></div><div class="ef grow"><label>กลุ่ม (หัวข้อ)</label><input class="i" data-grp="' + i + '" value="' + esc(x.g || '') + '" placeholder="ไม่มีกลุ่ม"></div>';
       if (ty === 'narc') extra = '<div class="ef"><label>Total</label>' + stepper('data-q', i, x.t) + '</div><div class="ef"><label>ช่อง Exp</label>' + stepper('data-ex', i, x.e == null ? 1 : +x.e) + '</div><label class="tg"><input type="checkbox" data-ys="' + i + '" ' + (x.ys ? 'checked' : '') + '> นับซาก + ใบ ยส.</label>';
       if (ty === 'kpi') extra = '<div class="seg"><button class="' + (x[1] === 'f' ? 'on' : '') + '" data-kt="' + i + '" data-v="f">ทำได้/ทั้งหมด</button><button class="' + (x[1] === 'c' ? 'on' : '') + '" data-kt="' + i + '" data-v="c">นับครั้ง</button></div>';
       return '<div class="erow"><div class="etop"><span class="num">' + (i + 1) + '</span><input class="i" data-nm="' + i + '" value="' + esc(nm) + '" aria-label="ชื่อรายการ"><div class="mv"><button data-mv="' + i + '" data-d="-1" ' + (i ? '' : 'disabled') + ' aria-label="เลื่อนขึ้น">↑</button><button data-mv="' + i + '" data-d="1" ' + (i < arr.length - 1 ? '' : 'disabled') + ' aria-label="เลื่อนลง">↓</button><button class="dl" data-rm="' + i + '" aria-label="ลบ">✕</button></div></div><div class="eext">' + extra + '</div></div>';
@@ -344,7 +345,7 @@
   }
 
   // ---------- reports & statistics (หัวหน้าหน่วย / งานคุณภาพ / Admin only) ----------
-  var TYPE_N = { L: 'ยาตู้เย็น', M1: 'ห้อง Negative', M2: 'Resuscitation', T: 'อุณหภูมิตู้เย็น', E: 'นับผู้ป่วย ESI', N: 'ยาเสพติด/HAD', S: 'สรุปเวร' };
+  var TYPE_N = { L: 'ยาตู้เย็น', M1: 'ห้อง Negative', M2: 'Resuscitation', MD: 'ยา M2', T: 'อุณหภูมิตู้เย็น', E: 'นับผู้ป่วย ESI', N: 'ยาเสพติด/HAD', S: 'สรุปเวร' };
   var SH_S = { D: 'ช', E: 'บ', N: 'ด' }, SH_ORD = { N: 0, D: 1, E: 2 };
   var REP_T = ['ภาพรวม', 'ประวัติการตรวจ', 'ยาและอุปกรณ์', 'ผู้ป่วย/ภาระงาน', 'เจ้าหน้าที่'];
   function sum(a) { return a.reduce(function (x, y) { return x + (+y || 0); }, 0); }
@@ -365,14 +366,14 @@
       ['N', 'D', 'E'].forEach(function (sh) { if (C.shiftWindow(ds, sh).start <= now) A.slots.push(by[ds + '|' + sh] || { date: ds, shift: sh }); });
     }
     var info = cfg.form.filter(function (s) { return s.items.some(function (x) { return x.use === 'nurse'; }); })[0] || cfg.form[0];
-    ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].forEach(function (k) { A.rate[k] = 0; });
+    ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].forEach(function (k) { A.rate[k] = 0; });
     A.slots.forEach(function (s) {
-      ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].forEach(function (k) { if (s[k]) A.rate[k]++; });
+      ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].forEach(function (k) { if (s[k]) A.rate[k]++; });
       s.esi = s.E && s.E.p.esi || null; s.pts = s.esi ? sum(s.esi) : null;
       s.nurses = s.S ? C.nursesOf(s.S.p.f, cfg) : null;
       s.prod = s.esi ? C.productivity(s.esi, s.nurses, cfg) : null;
       s.nr = 0;
-      ['L', 'M1', 'M2'].forEach(function (k) {
+      CL.forEach(function (k) {
         if (!s[k]) return; var p = s[k].p, keys = Object.keys(p.chk || {});
         keys.forEach(function (key) { if (p.chk[key] !== 'n') return; s.nr++; var label = key.replace('>', ' › ');
           A.notReady.push({ date: s.date, shift: s.shift, type: k, item: label, note: p.note && p.note[key] || '', name: s[k].name }); A.freq[label] = (A.freq[label] || 0) + 1; });
@@ -389,11 +390,11 @@
           if (Array.isArray(v)) { if (v[1] !== '' && v[1] != null) { o.a += +v[0] || 0; o.b += +v[1] || 0; o.n++; } } else if (v !== '' && v != null) { o.c += +v || 0; o.n++; } });
         if (s.S.p.risk) A.risks.push({ date: s.date, shift: s.shift, text: s.S.p.risk, name: s.S.name });
       }
-      ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].forEach(function (k) { if (!s[k]) return; var n = s[k].name || '—'; var pp = A.person[n] = A.person[n] || { total: 0 }; pp[k] = (pp[k] || 0) + 1; pp.total++; A.hist.push({ s: s, k: k, r: s[k] }); });
+      ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].forEach(function (k) { if (!s[k]) return; var n = s[k].name || '—'; var pp = A.person[n] = A.person[n] || { total: 0 }; pp[k] = (pp[k] || 0) + 1; pp.total++; A.hist.push({ s: s, k: k, r: s[k] }); });
     });
     // latest expiry date per item (records come sorted date|shift|type; re-sort by time)
     D.records.slice().sort(function (a, b) { return a.ts < b.ts ? -1 : 1; }).forEach(function (r) {
-      if (['L', 'M1', 'M2', 'N'].indexOf(r.type) < 0 || !r.p.exp) return;
+      if ((CL.indexOf(r.type) < 0 && r.type !== 'N') || !r.p.exp) return;
       Object.keys(r.p.exp).forEach(function (k) { if (r.p.exp[k]) A.exp[r.type + '|' + k] = { type: r.type, item: k.replace('>', ' › ').replace(/#(\d+)$/, ' (Exp $1)'), date: r.p.exp[k] }; });
     });
     A.hist.sort(function (a, b) { return a.s.date !== b.s.date ? (a.s.date < b.s.date ? 1 : -1) : SH_ORD[b.s.shift] - SH_ORD[a.s.shift]; });
@@ -402,7 +403,7 @@
   }
   function histResult(h) {
     var p = h.r.p, k = h.k;
-    if (k === 'L' || k === 'M1' || k === 'M2') { var keys = listKeys(k), y = keys.filter(function (x) { return p.chk && p.chk[x] === 'y'; }).length, n = Object.keys(p.chk || {}).filter(function (x) { return p.chk[x] === 'n'; }).length;
+    if (CL.indexOf(k) >= 0) { var keys = listKeys(k), y = keys.filter(function (x) { return p.chk && p.chk[x] === 'y'; }).length, n = Object.keys(p.chk || {}).filter(function (x) { return p.chk[x] === 'n'; }).length;
       return [n ? 'bad' : y >= keys.length ? 'ok' : 'w', n ? 'ไม่พร้อม ' + n + ' รายการ' : 'พร้อม ' + y + '/' + keys.length]; }
     if (k === 'T') { var bad = p.temp < st.cfg.temp.min || p.temp > st.cfg.temp.max; return [bad ? 'bad' : 'ok', (p.temp != null ? (+p.temp).toFixed(1) : '—') + ' °C' + (bad ? ' นอกช่วง' : '')]; }
     if (k === 'E') return ['ok', sum(p.esi || []) + ' ราย'];
@@ -411,7 +412,7 @@
   }
   function histDetail(h) {
     var p = h.r.p, k = h.k, o = [];
-    if (k === 'L' || k === 'M1' || k === 'M2') Object.keys(p.chk || {}).forEach(function (x) { if (p.chk[x] === 'n') o.push('ไม่พร้อม: ' + x.replace('>', ' › ') + (p.note && p.note[x] ? ' — ' + p.note[x] : '')); });
+    if (CL.indexOf(k) >= 0) Object.keys(p.chk || {}).forEach(function (x) { if (p.chk[x] === 'n') o.push('ไม่พร้อม: ' + x.replace('>', ' › ') + (p.note && p.note[x] ? ' — ' + p.note[x] : '')); });
     if (k === 'T' && p.fix) o.push('การแก้ไข: ' + p.fix);
     if (k === 'E') o.push(ESI_N.map(function (n, i) { return 'ESI ' + (i + 1) + ': ' + ((p.esi || [])[i] || 0); }).join(' · '));
     if (k === 'N') st.cfg.narc.forEach(function (x) { var c = p.nc && p.nc[x.n]; if (c && !narcOk(x, p)) o.push(x.n + ': คงเหลือ ' + c.l + ' · ซาก ' + c.u + (x.ys ? ' · ใบ ยส. ' + c.y : '')); });
@@ -459,7 +460,7 @@
   }
   // ----- tabs -----
   function repOverview(A) {
-    var n = A.slots.length, rq = ['L', 'M1', 'M2', 'N', 'S'], full = A.slots.filter(function (s) { return rq.every(function (k) { return s[k]; }); }).length;
+    var n = A.slots.length, rq = ['L', 'M1', 'M2', 'MD', 'N', 'S'], full = A.slots.filter(function (s) { return rq.every(function (k) { return s[k]; }); }).length;
     var pr = A.withE.filter(function (s) { return s.prod; }), avg = pr.length ? Math.round(sum(pr.map(function (s) { return s.prod.pct; })) / pr.length) : 0, over = pr.filter(function (s) { return s.prod.pct > 110; }).length;
     var soon = Object.keys(A.exp).filter(function (k) { var n = expDays(A.exp[k].date); return n != null && n <= 30; }).length;
     return '<div class="card full"><div class="tiles">' +
@@ -471,7 +472,7 @@
       tile(A.temps.filter(function (t) { return t.bad; }).length, 'อุณหภูมินอกช่วง', 'จาก ' + A.temps.length + ' ครั้ง', A.temps.some(function (t) { return t.bad; }) ? 'bad' : 'ok') +
       tile(soon, 'ยาใกล้หมดอายุ', 'ภายใน 30 วัน', soon ? 'w' : 'ok') + '</div></div>' +
       '<div class="card full"><h3>ผู้ป่วยต่อวัน แยกตาม ESI</h3>' + esiColumns(A.slots) + '</div>' +
-      '<div class="card"><h3>อัตราการส่งข้อมูล</h3><p class="tag">จาก ' + n + ' เวร</p>' + hbars(['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return [TYPE_N[k], pct(A.rate[k], n), TYPE_N[k] + ': ส่ง ' + A.rate[k] + '/' + n + ' เวร']; }), '%', 100) + '</div>' +
+      '<div class="card"><h3>อัตราการส่งข้อมูล</h3><p class="tag">จาก ' + n + ' เวร</p>' + hbars(['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].map(function (k) { return [TYPE_N[k], pct(A.rate[k], n), TYPE_N[k] + ': ส่ง ' + A.rate[k] + '/' + n + ' เวร']; }), '%', 100) + '</div>' +
       '<div class="card"><h3>อุปกรณ์/ยาที่ไม่พร้อมบ่อย</h3>' + (Object.keys(A.freq).length ? hbars(topFreq(A, 6), ' ครั้ง') : '<p class="tag">ไม่มี</p>') + '</div>';
   }
   function topFreq(A, n) { return Object.keys(A.freq).sort(function (a, b) { return A.freq[b] - A.freq[a]; }).slice(0, n).map(function (k) { return [k, A.freq[k]]; }); }
@@ -516,8 +517,8 @@
       '<p class="tag" style="margin-top:8px">หัวหน้าหน่วย ' + rt.head + ' · งานคุณภาพ ' + rt.quality + ' · Admin ' + rt.admin + '</p></div>' +
       '<div class="card"><h3>อัตรากำลังเฉลี่ยต่อเวร</h3><p class="tag">จากสรุปเวรของ Inchart</p><div class="tw"><table><thead><tr><th>ตำแหน่ง</th><th>เช้า</th><th>บ่าย</th><th>ดึก</th></tr></thead><tbody>' +
       Object.keys(A.staff).map(function (k) { var b = A.staff[k]; return '<tr><td>' + esc(k) + '</td><td>' + avg(b.D) + '</td><td>' + avg(b.E) + '</td><td>' + avg(b.N) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
-      '<div class="card full"><h3>จำนวนครั้งที่ส่งข้อมูล รายบุคคล</h3>' + (ppl.length ? '<div class="tw"><table><thead><tr><th>ชื่อ</th>' + ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return '<th>' + TYPE_N[k] + '</th>'; }).join('') + '<th>รวม</th></tr></thead><tbody>' +
-        ppl.map(function (n) { var p = A.person[n]; return '<tr><td>' + esc(n) + '</td>' + ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return '<td>' + (p[k] || '') + '</td>'; }).join('') + '<td><b>' + p.total + '</b></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="tag">ยังไม่มีข้อมูล</p>') + '</div>';
+      '<div class="card full"><h3>จำนวนครั้งที่ส่งข้อมูล รายบุคคล</h3>' + (ppl.length ? '<div class="tw"><table><thead><tr><th>ชื่อ</th>' + ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].map(function (k) { return '<th>' + TYPE_N[k] + '</th>'; }).join('') + '<th>รวม</th></tr></thead><tbody>' +
+        ppl.map(function (n) { var p = A.person[n]; return '<tr><td>' + esc(n) + '</td>' + ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].map(function (k) { return '<td>' + (p[k] || '') + '</td>'; }).join('') + '<td><b>' + p.total + '</b></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="tag">ยังไม่มีข้อมูล</p>') + '</div>';
   }
   function reportView() {
     var R = st.rep, A = R.agg;
@@ -554,8 +555,8 @@
       A.notReady.forEach(function (x) { rows.push([x.date, SH[x.shift].name, TYPE_N[x.type], x.item, x.note, x.name]); });
       A.narcBad.forEach(function (x) { rows.push([x.date, SH[x.shift].name, 'ยาเสพติด/HAD', x.drug, x.msg, x.name]); });
     } else {
-      rows = [['ชื่อ'].concat(['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return TYPE_N[k]; })).concat(['รวม'])];
-      Object.keys(A.person).forEach(function (n) { var p = A.person[n]; rows.push([n].concat(['L', 'M1', 'M2', 'T', 'E', 'N', 'S'].map(function (k) { return p[k] || 0; })).concat([p.total])); });
+      rows = [['ชื่อ'].concat(['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].map(function (k) { return TYPE_N[k]; })).concat(['รวม'])];
+      Object.keys(A.person).forEach(function (n) { var p = A.person[n]; rows.push([n].concat(['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].map(function (k) { return p[k] || 0; })).concat([p.total])); });
       rows.push([]); rows.push(['ตำแหน่ง', 'เฉลี่ยเวรเช้า', 'เฉลี่ยเวรบ่าย', 'เฉลี่ยเวรดึก']);
       Object.keys(A.staff).forEach(function (k) { var b = A.staff[k], av = function (a) { return a.length ? (sum(a) / a.length).toFixed(1) : ''; }; rows.push([k, av(b.D), av(b.E), av(b.N)]); });
     }
@@ -740,7 +741,7 @@
       if (d.xc === 'nurses') cx.defaultNurses = Math.max(1, cx.defaultNurses + dv); if (d.xc === 'hrs') cx.hrs = Math.max(1, r1(cx.hrs + dv));
       A.dirty = 1; render.keep = true; return render(); }
     if (d.kt) { editArr(A.edl)[+d.kt][1] = d.v; A.dirty = 1; render.keep = true; return render(); }
-    if (act === 'additem') { var ty = LISTS[A.edl][1]; editArr(A.edl).push(ty === 'it' ? { n: 'รายการใหม่', q: 1, sub: [], e: A.edl === 'L' ? 1 : 0 } : ty === 'narc' ? { n: 'ยาใหม่', t: 1, e: 1 } : ty === 'form' ? { n: uniqName('รายการใหม่'), k: 'c' } : ['ตัวชี้วัดใหม่', 'c']); A.dirty = 1; render(); var bd = $('#app .body'); bd.scrollTop = bd.scrollHeight; return; }
+    if (act === 'additem') { var ty = LISTS[A.edl][1]; var ea = editArr(A.edl), lastIt = ea[ea.length - 1]; ea.push(ty === 'it' ? (function () { var o = { n: 'รายการใหม่', q: 1, sub: [], e: A.edl === 'L' || A.edl === 'MD' ? 1 : 0 }; if (lastIt && lastIt.g) o.g = lastIt.g; return o; })() : ty === 'narc' ? { n: 'ยาใหม่', t: 1, e: 1 } : ty === 'form' ? { n: uniqName('รายการใหม่'), k: 'c' } : ['ตัวชี้วัดใหม่', 'c']); A.dirty = 1; render(); var bd = $('#app .body'); bd.scrollTop = bd.scrollHeight; return; }
     if (act === 'discard') { A.edit = null; A.dirty = 0; A.fdel = 0; return render(); }
     if (act === 'savecfg') { return API.call('saveConfig', { config: A.edit, note: 'แก้ ' + LISTS[A.edl][0] }).then(function (r) { st.cfg = r.config; st.version = r.version; A.edit = null; A.dirty = 0; var m = LS.get('me', null); if (m) { m.config = r.config; m.version = r.version; LS.set('me', m); } toast('บันทึกแล้ว v' + r.version); render(); }, fail); }
     if (d.ash) { A.shift = d.ash; return render(); }
@@ -766,6 +767,7 @@
       if (d.nm != null) { var x = arr[+d.nm]; if (Array.isArray(x)) x[0] = t.value; else x.n = t.value; ch = true; }
       if (d.sub != null) { arr[+d.sub].sub = t.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean); ch = true; }
       if (d.ys != null) { if (t.checked) arr[+d.ys].ys = 1; else delete arr[+d.ys].ys; ch = true; }
+      if (d.grp != null) { if (t.value.trim()) arr[+d.grp].g = t.value.trim(); else delete arr[+d.grp].g; ch = true; }
       if (d.ltitle) { st.admin.edit.lists[st.admin.edl].title = t.value; ch = true; }
       var fsc = st.admin.edit.form[st.admin.fsec];
       if (d.fst && fsc) { fsc.t = t.value; ch = true; }

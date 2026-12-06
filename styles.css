@@ -137,3 +137,4 @@ svg.tc .ln{fill:none;stroke:var(--c1);stroke-width:2;stroke-linejoin:round;strok
   .ht tr.hr td:nth-child(3){grid-row:2;grid-column:2/4;padding:0 4px 8px;color:var(--mute);font-size:13px}.ht tr.hr td:nth-child(4){grid-row:1;grid-column:3;text-align:right}
   .ht tr:not(.hr){display:block}.ht tr:not(.hr) td{display:block}
 }
+.grph{margin:14px 0 2px;font-size:14px;color:var(--pri);border-bottom:2px solid var(--pribg);padding-bottom:4px;grid-column:1/-1}

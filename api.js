@@ -59,6 +59,7 @@ var ErApi = (function () {
           rec(date, sh, 'Leader', 'T', { temp: rnd() < 0.06 ? 8.5 : Math.round((3 + rnd() * 3.5) * 10) / 10, fix: '' });
           if (sh !== 'N' || rnd() < 0.9) rec(date, sh, sh === 'N' ? 'Leader' : 'M1', 'M1', chk(cfg.lists.M1, 0.03));
           if (rnd() < 0.93) rec(date, sh, 'M2', 'M2', chk(cfg.lists.M2, 0.025));
+          if (rnd() < 0.9) { var md = chk(cfg.lists.MD, 0.01); cfg.lists.MD.items.forEach(function (it, i) { md.exp[it.n] = ErCore.ymd(new Date(Date.now() + (i * 37 + 12) * 86400000)); }); rec(date, sh, 'M2', 'MD', md); }
           var nc = {}; cfg.narc.forEach(function (z) { var u = rnd() < 0.3 ? 1 : 0; nc[z.n] = { l: z.t - u, u: u, y: rnd() < 0.04 ? 0 : u }; });
           rec(date, sh, 'Inchart', 'N', { nc: nc, exp: {} });
           var f = { 'แพทย์ EP': pick(1, 2), 'แพทย์ Intern': pick(1, 3), 'พยาบาล': sh === 'N' ? pick(4, 5) : pick(5, 7), 'Paramedic': pick(0, 2), 'AEMT': pick(0, 1), 'PN': pick(0, 1), 'NA': pick(1, 2), 'จำนวนผู้ป่วยทั้งหมด': tot };

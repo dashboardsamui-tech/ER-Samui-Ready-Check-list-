@@ -172,7 +172,7 @@ test('shift summary form: staff positions, nurse count for productivity, old con
   const old = C.defaultConfig(); old.form = [['x', [['a', 1]]]]; old.lists.L.items.forEach(x => delete x.e); old.narc.forEach(x => delete x.e);
   s.setProp('config', JSON.stringify(old));
   const up = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
-  assert.strictEqual(up.form[0].id, 'info'); assert.strictEqual(up.lists.L.items[0].e, 1); assert.strictEqual(up.narc[0].e, 1);
+  assert.strictEqual(up.form[0].id, 'info'); assert.strictEqual(up.lists.MD.items.length, 23); assert.ok(up.lists.MD.items.every(x => x.g && x.e === 1)); assert.strictEqual(up.lists.L.items[0].e, 1); assert.strictEqual(up.narc[0].e, 1);
 });
 test('saveConfig: form sections, item kinds, duplicate names, Exp slot counts', () => {
   const s = seeded(), cfg = C.defaultConfig();

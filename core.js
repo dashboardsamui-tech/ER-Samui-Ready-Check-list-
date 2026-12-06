@@ -24,7 +24,8 @@ var ErCore = (function () {
     Audit: ['ts', 'email', 'name', 'action', 'detail'],
     Config: ['key', 'value']
   };
-  var TYPES = ['L', 'M1', 'M2', 'T', 'E', 'N', 'S'];
+  var TYPES = ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'];
+  var CHECK_LISTS = ['L', 'M1', 'M2', 'MD']; // ready/not-ready lists (MD = M2 emergency drugs)
 
   function err(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
 
@@ -62,6 +63,19 @@ var ErCore = (function () {
 
   // ---------- default config (from the paper forms) ----------
   function it(n, q, sub, e) { var o = { n: n, q: q, sub: sub || [] }; if (e) o.e = e; return o; }
+  function drug(g) { return function (n, q) { var o = it(n, q, null, 1); o.g = g; return o; }; }
+  // M2 emergency drug box, grouped by condition (from the paper form; Admin can edit)
+  function defaultM2Drugs() {
+    var acls = drug('หัวใจหยุดเต้น / หัวใจเต้นผิดจังหวะ (ACLS)'), acs = drug('กล้ามเนื้อหัวใจขาดเลือด (ACS)'), vaso = drug('ช็อก / ยากระตุ้นความดัน'),
+      bp = drug('ความดันสูง / น้ำท่วมปอด'), alg = drug('แพ้รุนแรง / หอบหืด'), neuro = drug('ชัก / สับสนกระวนกระวาย'), tox = drug('หมดสติ / ยาเกินขนาด / น้ำตาลต่ำ');
+    return [acls('Adrenaline 1 mg/ml', 5), acls('Amiodarone 150 mg/3 ml', 3), acls('Adenosine 6 mg/ml', 2), acls('Atropine 0.6 mg/ml', 5),
+      acs('ASA gr.V (300 mg)', 3), acs('Clopidogrel 75 mg', 4), acs('Ticagrelor 75 mg/tab', 4), acs('Isosorbide dinitrate SL', 4), acs('Nitroglycerin 50 mg/ml', 2),
+      vaso('Dopamine 250 mg/10 ml', 2), vaso('Norepinephrine 4 mg/4 ml', 2),
+      bp('Nicardipine 10 mg/10 ml', 2), bp('Furosemide 20 mg/2 ml', 5),
+      alg('CPM 10 mg', 3), alg('Dexamethasone 4 mg', 5), alg('Hydrocortisone (10 ml/vial)', 2), alg('Pulmicort', 3),
+      neuro('Diazepam 10 mg', 3), neuro('Phenytoin 250 mg/ml', 4), neuro('50% Magnesium sulfate 1 g/2 ml', 2), neuro('Haloperidol 5 mg/ml', 2),
+      tox('Naloxone 400 mg/1 ml', 2), tox('50% Glucose 50 ml', 3)];
+  }
   function lit(n, q) { return it(n, q, null, 1); } // drug with one Exp date slot
   var MON = ['Cuff BP', 'O2 saturation', 'สาย EKG'];
   // Shift summary form. Item kinds: c = counter, s = total of another section (of), o = pick one of opts.
@@ -83,6 +97,7 @@ var ErCore = (function () {
     if (!c) return c;
     if (!Array.isArray(c.form) || (c.form.length && Array.isArray(c.form[0]))) c.form = defaultForm();
     if (c.lists && c.lists.L) c.lists.L.items.forEach(function (x) { if (x.e == null) x.e = 1; });
+    if (c.lists && !c.lists.MD) c.lists.MD = { title: 'ยาฉุกเฉิน Resuscitation', role: 'M2', exp: true, items: defaultM2Drugs() };
     (c.narc || []).forEach(function (x) { if (x.e == null) x.e = 1; });
     delete c.thrombectomyTo;
     return c;
@@ -100,6 +115,7 @@ var ErCore = (function () {
       lists: {
         L: { title: 'ยาตู้เย็น / ยาฉุกเฉิน', role: 'Leader', exp: true, items: [lit('RI', 2), lit('ยาพ่น Ventolin', 1), lit('ยาพ่น Berodual', 1), lit('Heparin', 1), lit('ยาชาหยอดตา', 5), lit('Methergin', 3), lit('Syntocinon', 5), lit('Succinylcholine', 1), lit('Propofol', 2), lit('Etomidate', 20)] },
         M1: { title: 'อุปกรณ์ห้อง Negative', role: 'M1', exp: false, items: [it('Monitor Neg 1', 1, MON), it('Monitor Neg 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('กระเป๋าออกซิเจน', 2)] },
+        MD: { title: 'ยาฉุกเฉิน Resuscitation', role: 'M2', exp: true, items: defaultM2Drugs() },
         M2: { title: 'อุปกรณ์ Resuscitation', role: 'M2', exp: false, items: [it('Monitor 1', 1, MON), it('Monitor 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('Auto Pulse', 1, ['แบตเตอรี่']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('นาฬิกา CPR', 1, ['แบตเตอรี่']), it('กระเป๋าออกซิเจน', 2), it('Tourniquet', 1), it('Syringe pump', 2, ['แบตเตอรี่']), it('Infusion pump', 9, ['แบตเตอรี่']), it('สาย End Tidal CO2', 1)] }
       },
       narc: [{ n: 'Morphine 10 mg', t: 5, ys: 1, e: 1 }, { n: 'Pethidine 50 mg', t: 5, ys: 1, e: 1 }, { n: 'Fentanyl 100 mcg', t: 2, ys: 1, e: 1 }, { n: 'Ketamine 50 mg', t: 1, e: 1 }, { n: 'Midazolam 5 mg', t: 4, e: 1 }, { n: 'rt-PA', t: 2, e: 1 }, { n: 'TNK', t: 1, e: 1 }],
@@ -117,13 +133,14 @@ var ErCore = (function () {
     if (!c || typeof c !== 'object') throw err('bad_config', 'ตั้งค่าไม่ถูกต้อง');
     c = upgrade(JSON.parse(JSON.stringify(c)));
     var out = defaultConfig();
-    ['L', 'M1', 'M2'].forEach(function (k) {
+    CHECK_LISTS.forEach(function (k) {
       var l = c.lists && c.lists[k]; if (!l) return;
       out.lists[k].title = str(l.title, 80) || out.lists[k].title;
       if (!Array.isArray(l.items)) throw err('bad_config', 'รายการ ' + k + ' ไม่ถูกต้อง');
       out.lists[k].items = l.items.filter(function (x) { return x && str(x.n, 80); }).map(function (x) {
         var o = { n: str(x.n, 80), q: num(x.q, 0, 999), sub: (Array.isArray(x.sub) ? x.sub : []).map(function (s) { return str(s, 60); }).filter(Boolean) };
         o.e = Math.round(num(x.e, 0, 10)); // number of Exp date slots
+        if (str(x.g, 80)) o.g = str(x.g, 80); // group heading
         return o;
       });
     });
@@ -373,7 +390,7 @@ var ErCore = (function () {
     var team = teamOf(store, date, sh), latest = {}, exp = {};
     store.rows(T.RECORDS).forEach(function (r) {
       if (r[1] === date && r[2] === sh) latest[r[4]] = { ts: r[0], role: r[3], email: r[5], name: r[6], byAdmin: +r[7] === 1, payload: parse(r[8], {}) };
-      if (r[4] === 'L' || r[4] === 'M1' || r[4] === 'M2' || r[4] === 'N') { var pl = parse(r[8], {}); if (pl.exp) exp[r[4]] = pl.exp; } // carry expiry dates forward
+      if (CHECK_LISTS.indexOf(r[4]) >= 0 || r[4] === 'N') { var pl = parse(r[8], {}); if (pl.exp) exp[r[4]] = pl.exp; } // carry expiry dates forward
     });
     return { date: date, shift: sh, team: team, latest: latest, exp: exp };
   }
@@ -387,7 +404,7 @@ var ErCore = (function () {
 
   return {
     SHIFTS: SHIFTS, ROLES: ROLES, PERM: PERM, TABLES: T, HEADERS: HEADERS,
-    handle: handle, setup: setup, parseRights: parseRights, RIGHTS: RIGHTS, defaultConfig: defaultConfig, cleanConfig: cleanConfig,
+    handle: handle, setup: setup, CHECK_LISTS: CHECK_LISTS, parseRights: parseRights, RIGHTS: RIGHTS, defaultConfig: defaultConfig, cleanConfig: cleanConfig,
     currentShift: currentShift, openShifts: openShifts, shiftWindow: shiftWindow, shiftById: shiftById,
     productivity: productivity, nursesOf: nursesOf, upgrade: upgrade, ymd: ymd, local: local
   };
