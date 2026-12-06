@@ -69,12 +69,12 @@ var ErCore = (function () {
     var acls = drug('หัวใจหยุดเต้น / หัวใจเต้นผิดจังหวะ (ACLS)'), acs = drug('กล้ามเนื้อหัวใจขาดเลือด (ACS)'), vaso = drug('ช็อก / ยากระตุ้นความดัน'),
       bp = drug('ความดันสูง / น้ำท่วมปอด'), alg = drug('แพ้รุนแรง / หอบหืด'), neuro = drug('ชัก / สับสนกระวนกระวาย'), tox = drug('หมดสติ / ยาเกินขนาด / น้ำตาลต่ำ');
     return [acls('Adrenaline 1 mg/ml', 5), acls('Amiodarone 150 mg/3 ml', 3), acls('Adenosine 6 mg/ml', 2), acls('Atropine 0.6 mg/ml', 5),
-      acs('ASA gr.V (300 mg)', 3), acs('Clopidogrel 75 mg', 4), acs('Ticagrelor 75 mg/tab', 4), acs('Isosorbide dinitrate SL', 4), acs('Nitroglycerin 50 mg/ml', 2),
+      acs('ASA gr.V (300 mg)', 3), acs('Clopidogrel 75 mg', 4), acs('Ticagrelor 90 mg', 4), acs('Isosorbide dinitrate SL', 4), acs('Nitroglycerin 50 mg/10 ml', 2),
       vaso('Dopamine 250 mg/10 ml', 2), vaso('Norepinephrine 4 mg/4 ml', 2),
       bp('Nicardipine 10 mg/10 ml', 2), bp('Furosemide 20 mg/2 ml', 5),
       alg('CPM 10 mg', 3), alg('Dexamethasone 4 mg', 5), alg('Hydrocortisone (10 ml/vial)', 2), alg('Pulmicort', 3),
-      neuro('Diazepam 10 mg', 3), neuro('Phenytoin 250 mg/ml', 4), neuro('50% Magnesium sulfate 1 g/2 ml', 2), neuro('Haloperidol 5 mg/ml', 2),
-      tox('Naloxone 400 mg/1 ml', 2), tox('50% Glucose 50 ml', 3)];
+      neuro('Diazepam 10 mg', 3), neuro('Phenytoin 250 mg/5 ml', 4), neuro('50% Magnesium sulfate 1 g/2 ml', 2), neuro('Haloperidol 5 mg/ml', 2),
+      tox('Naloxone 0.4 mg/ml', 2), tox('50% Glucose 50 ml', 3)];
   }
   function lit(n, q) { return it(n, q, null, 1); } // drug with one Exp date slot
   var MON = ['Cuff BP', 'O2 saturation', 'สาย EKG'];
@@ -98,6 +98,8 @@ var ErCore = (function () {
     if (!Array.isArray(c.form) || (c.form.length && Array.isArray(c.form[0]))) c.form = defaultForm();
     if (c.lists && c.lists.L) c.lists.L.items.forEach(function (x) { if (x.e == null) x.e = 1; });
     if (c.lists && !c.lists.MD) c.lists.MD = { title: 'ยาฉุกเฉิน Resuscitation', role: 'M2', exp: true, items: defaultM2Drugs() };
+    var FIX = { 'Ticagrelor 75 mg/tab': 'Ticagrelor 90 mg', 'Nitroglycerin 50 mg/ml': 'Nitroglycerin 50 mg/10 ml', 'Phenytoin 250 mg/ml': 'Phenytoin 250 mg/5 ml', 'Naloxone 400 mg/1 ml': 'Naloxone 0.4 mg/ml' }; // strengths confirmed by the ward
+    if (c.lists && c.lists.MD) c.lists.MD.items.forEach(function (x) { if (FIX[x.n]) x.n = FIX[x.n]; });
     (c.narc || []).forEach(function (x) { if (x.e == null) x.e = 1; });
     delete c.thrombectomyTo;
     return c;
