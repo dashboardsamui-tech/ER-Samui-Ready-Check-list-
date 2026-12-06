@@ -10,7 +10,10 @@
   var SH = {}; C.SHIFTS.forEach(function (s) { SH[s.id] = s; });
   var SHIFT_T = { D: '08:00–15:59', E: '16:00–23:59', N: '00:00–07:59' };
   var ROLE_DESC = { Leader: 'ออก EMS, ยาตู้เย็น + อุณหภูมิ', Inchart: 'หัวหน้าเวร, ยาเสพติด/HAD, สรุปเวร', M1: 'ห้อง Negative', M2: 'ห้อง Resuscitation', M3: 'Triage หน้า ER' };
-  var RIGHT_N = { head: 'หัวหน้างาน', quality: 'งานคุณภาพ', admin: 'Admin', shared: 'บัญชีกลาง' };
+  function rightDefs() { return (st.cfg && st.cfg.rightDefs) || C.defaultRightDefs(); }
+  function rightName(id) { if (id === 'shared') return 'บัญชีกลาง'; var d = rightDefs().filter(function (x) { return x.id === id; })[0]; return d ? d.n : ''; }
+  var CAP_N = { check: 'เช็คของตามหน้าที่', report: 'ดูหน้ารายงาน', admin: 'จัดการระบบ (Admin)' };
+  function canCheck() { return !!(st.me && st.me.user && st.me.user.check !== false); }
   var POS0 = ['พยาบาลวิชาชีพ', 'พยาบาลเทคนิค', 'Paramedic', 'AEMT', 'ผู้ช่วยเหลือคนไข้'];
   function posList() { return (st.cfg && st.cfg.positions) || (st.me && st.me.positions) || POS0; }
   var ESI_N = ['ESI 1 ช่วยชีวิตทันที', 'ESI 2 เร่งด่วนมาก', 'ESI 3 เร่งด่วน', 'ESI 4 ไม่เร่งด่วน', 'ESI 5 ทั่วไป'];
@@ -64,7 +67,10 @@
     if (me.user.shared && !me.via) return openPick();
     st.cfg = me.config; st.version = me.version;
     if (st.work && !st.work.adm && st.work.end > Date.now()) return enterWork(st.work);
-    st.work = null; LS.del('work'); st.scr = 'assign'; render();
+    st.work = null; LS.del('work');
+    if (!canCheck() && perm() >= 2) { st.scr = 'admin'; loadAdminTab(); return render(); } // no staff right: straight to their own page
+    if (!canCheck() && perm() >= 1) { st.scr = 'report'; st.rep.tab = st.rep.tab || 0; loadReport(); return render(); }
+    st.scr = 'assign'; render();
   }
   // ---------- shared ward account: who is using it ----------
   function openPick() { st.scr = 'pick'; st.work = null; LS.del('work'); st.pickq = ''; st.picks = null; render(); API.call('pickList').then(function (r) { st.picks = r.users; render(); }, fail); }
@@ -289,8 +295,8 @@
   function loadDash(days) { st.dash = null; API.call('dashboard', { days: days || 14 }).then(function (d) { d.days = days || 14; st.dash = d; render(); }, fail); }
 
   // ---------- admin ----------
-  var LISTS = { L: ['ยาตู้เย็น (Leader)', 'it'], M1: ['ห้อง Negative (M1)', 'it'], M2: ['Resuscitation (M2)', 'it'], MD: ['ยาฉุกเฉิน (M2)', 'it'], N: ['ยาเสพติด/HAD', 'narc'], F: ['สรุปเวร', 'form'], K: ['ตัวชี้วัด', 'kpi'], P: ['ตำแหน่งงาน', 'pos'], X: ['ค่าอื่นๆ', 'x'] };
-  function editArr(k) { var c = st.admin.edit; if (k === 'F') { var f = c.form[st.admin.fsec]; return f ? f.items : []; } if (k === 'P') { if (!c._pos) c._pos = (c.positions || POS0).map(function (n) { return { n: n, o: n }; }); return c._pos; } return k === 'N' ? c.narc : k === 'K' ? c.kpi : k === 'X' ? [] : c.lists[k].items; }
+  var LISTS = { L: ['ยาตู้เย็น (Leader)', 'it'], M1: ['ห้อง Negative (M1)', 'it'], M2: ['Resuscitation (M2)', 'it'], MD: ['ยาฉุกเฉิน (M2)', 'it'], N: ['ยาเสพติด/HAD', 'narc'], F: ['สรุปเวร', 'form'], K: ['ตัวชี้วัด', 'kpi'], P: ['ตำแหน่งงาน', 'pos'], R: ['สิทธิ์ผู้ใช้', 'rights'], X: ['ค่าอื่นๆ', 'x'] };
+  function editArr(k) { var c = st.admin.edit; if (k === 'F') { var f = c.form[st.admin.fsec]; return f ? f.items : []; } if (k === 'R') { if (!c.rightDefs) c.rightDefs = C.defaultRightDefs(); return c.rightDefs; } if (k === 'P') { if (!c._pos) c._pos = (c.positions || POS0).map(function (n) { return { n: n, o: n }; }); return c._pos; } return k === 'N' ? c.narc : k === 'K' ? c.kpi : k === 'X' ? [] : c.lists[k].items; }
   function stepper(attr, i, v) { return '<div class="step sm"><button ' + attr + '="' + i + '" data-d="-1" aria-label="ลด">−</button><output>' + v + '</output><button ' + attr + '="' + i + '" data-d="1" aria-label="เพิ่ม">+</button></div>'; }
   function uniqName(base) { var all = {}; st.admin.edit.form.forEach(function (s) { s.items.forEach(function (x) { all[x.n] = 1; }); }); var n = base, j = 2; while (all[n]) n = base + ' ' + j++; return n; }
   function admForm() {
@@ -326,12 +332,12 @@
     var me = st.me.email, pend = U.filter(function (u) { return u.status === 'pending'; }), rest = U.filter(function (u) { return u.status !== 'pending'; });
     return '<div class="card"><h3>รออนุมัติ (' + pend.length + ')</h3>' + (pend.length ? pend.map(function (u) { return '<div class="row"><div class="nm">' + esc(name(u)) + '<br><span class="q">' + esc(u.pos) + ' · ' + esc(u.email) + '</span></div><div class="yn"><button class="y" data-ap="' + esc(u.email) + '">อนุมัติ</button><button class="n" data-del="' + esc(u.email) + '">ปฏิเสธ</button></div></div>'; }).join('') : '<p class="tag">ไม่มีคำขอค้าง</p>') + '</div>' +
       '<div class="card"><h3>เพิ่มผู้ใช้เอง</h3><input class="i" id="nu-e" type="email" placeholder="อีเมล Gmail" autocomplete="off"><input class="i" id="nu-n" placeholder="ชื่อ-นามสกุล" style="margin-top:8px"><button class="btn" data-act="adduser" style="margin-top:8px">เพิ่ม</button></div>' +
-      '<div class="card"><h3>เจ้าหน้าที่ (' + rest.length + ')</h3><p class="tag">ทุกคนมีสิทธิ์เจ้าหน้าที่ (เช็คของตามหน้าที่) เป็นพื้นฐาน แตะเพื่อเพิ่มสิทธิ์อื่นได้หลายสิทธิ์พร้อมกัน เช่น หัวหน้างาน + งานคุณภาพ + Admin · ผู้ที่มีหลายสิทธิ์จะเข้าหน้าเลือกเวรและหน้าที่ก่อนเสมอ แล้วกดปุ่ม รายงาน หรือ Admin ด้านบนเพื่อไปหน้าอื่น · บัญชีกลาง = Gmail ของคอมพิวเตอร์กลาง ER ทุกคนเลือกชื่อตัวเองก่อนใช้ และใช้ได้เฉพาะสิทธิ์เจ้าหน้าที่</p>' +
+      '<div class="card"><h3>เจ้าหน้าที่ (' + rest.length + ')</h3><p class="tag">แตะเพื่อมอบ/ถอนสิทธิ์ ให้ได้หลายสิทธิ์พร้อมกัน · ต้องมีสิทธิ์ที่เช็คของได้ (เช่น เจ้าหน้าที่) จึงจะรับหน้าที่ Leader/M1–M3/Inchart ได้ · ผู้ที่เช็คของได้จะเข้าหน้าเลือกเวรและหน้าที่ก่อนเสมอ แล้วกดปุ่ม รายงาน หรือ Admin ด้านบน · เพิ่ม/แก้ชื่อสิทธิ์ได้ที่ แก้เช็คลิสต์ › สิทธิ์ผู้ใช้ · บัญชีกลาง = Gmail ของคอมพิวเตอร์กลาง ER ทุกคนเลือกชื่อตัวเองก่อนใช้ และใช้ได้เฉพาะสิทธิ์เจ้าหน้าที่</p>' +
       rest.map(function (u) {
         var e = esc(u.email), self = u.email === me;
         return '<div class="urow ' + (u.status === 'active' ? '' : 'off') + '"><div><b>' + esc(name(u)) + '</b>' + (u.status === 'suspended' ? ' <span class="pill bad">พักสิทธิ์</span>' : '') + (self ? ' <span class="pill ok">คุณ</span>' : '') + '<br><span class="q">' + e + '</span></div>' +
           (u.shared ? '' : '<label class="upos">ตำแหน่ง <select class="i" data-upos="' + e + '">' + (posList().indexOf(u.pos) < 0 ? '<option selected>' + esc(u.pos || '—') + '</option>' : '') + posList().map(function (p) { return '<option ' + (p === u.pos ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>') +
-          '<div class="chips"><span class="chip on lock" title="ทุกคนเช็คของได้">✓ เจ้าหน้าที่</span>' + C.RIGHTS.map(function (k) { var on = (u.rights || []).indexOf(k) >= 0; return '<button class="chip ' + (on ? 'on' : '') + '" data-right="' + e + '" data-v="' + k + '" aria-pressed="' + on + '">' + (on ? '✓ ' : '') + RIGHT_N[k] + '</button>'; }).join('') + '</div>' +
+          '<div class="chips">' + rightDefs().map(function (x) { return x.id; }).concat(['shared']).map(function (k) { var on = (u.rights || []).indexOf(k) >= 0; return '<button class="chip ' + (on ? 'on' : '') + '" data-right="' + e + '" data-v="' + k + '" aria-pressed="' + on + '">' + (on ? '✓ ' : '') + esc(rightName(k)) + '</button>'; }).join('') + '</div>' +
           (self ? '' : '<div class="uact"><button class="btn sm ghost" data-sus="' + e + '">' + (u.status === 'active' ? 'พักสิทธิ์' : 'คืนสิทธิ์') + '</button>' + (st.admin.del === u.email ? '<button class="btn sm" data-delok="' + e + '">ยืนยันลบ</button><button class="btn sm ghost" data-act="delno">ยกเลิก</button>' : '<button class="btn sm ghost dl" data-askdel="' + e + '">ลบ</button>') + '</div>') + '</div>';
       }).join('') + '</div>';
   }
@@ -346,6 +352,8 @@
       var nm = ty === 'kpi' ? x[0] : x.n, extra = '';
       if (ty === 'it') extra = '<div class="ef"><label>จำนวน</label>' + stepper('data-q', i, x.q) + '</div><div class="ef"><label>ช่อง Exp</label>' + stepper('data-ex', i, +x.e || 0) + '</div><div class="ef grow"><label>อุปกรณ์ย่อย (คั่นด้วย ,)</label><input class="i" data-sub="' + i + '" value="' + esc(x.sub.join(', ')) + '"></div><div class="ef grow"><label>กลุ่ม (หัวข้อ)</label><input class="i" data-grp="' + i + '" value="' + esc(x.g || '') + '" placeholder="ไม่มีกลุ่ม"></div>';
       if (ty === 'narc') extra = '<div class="ef"><label>Total</label>' + stepper('data-q', i, x.t) + '</div><div class="ef"><label>ช่อง Exp</label>' + stepper('data-ex', i, x.e == null ? 1 : +x.e) + '</div><label class="tg"><input type="checkbox" data-ys="' + i + '" ' + (x.ys ? 'checked' : '') + '> นับซาก + ใบ ยส.</label>';
+      if (ty === 'rights') { var rc = (A.users || []).filter(function (u) { return (u.rights || []).indexOf(x.id) >= 0; }).length;
+        extra = '<div class="chips">' + C.CAPS.map(function (cp) { var on = (x.can || []).indexOf(cp) >= 0, lock = x.id === 'admin' && cp === 'admin'; return '<button class="chip ' + (on ? 'on' : '') + '" data-rcap="' + i + '" data-v="' + cp + '" ' + (lock ? 'disabled' : '') + ' aria-pressed="' + on + '">' + (on ? '✓ ' : '') + CAP_N[cp] + '</button>'; }).join('') + '</div><span class="tag">' + (A.users ? 'มีผู้ใช้ ' + rc + ' คน' : '') + (x.id === 'admin' ? ' · สิทธิ์ Admin ลบไม่ได้' : '') + '</span>'; }
       if (ty === 'pos') { var cnt = (A.users || []).filter(function (u) { return u.pos === (x.o || x.n); }).length; extra = '<span class="tag">' + (x.o && x.o !== x.n ? 'เปลี่ยนชื่อจาก "' + esc(x.o) + '" · ' : '') + (A.users ? 'มีผู้ใช้ ' + cnt + ' คน' : '') + '</span>'; }
       if (ty === 'kpi') extra = '<div class="seg"><button class="' + (x[1] === 'f' ? 'on' : '') + '" data-kt="' + i + '" data-v="f">ทำได้/ทั้งหมด</button><button class="' + (x[1] === 'c' ? 'on' : '') + '" data-kt="' + i + '" data-v="c">นับครั้ง</button></div>';
       return '<div class="erow"><div class="etop"><span class="num">' + (i + 1) + '</span><input class="i" data-nm="' + i + '" value="' + esc(nm) + '" aria-label="ชื่อรายการ"><div class="mv"><button data-mv="' + i + '" data-d="-1" ' + (i ? '' : 'disabled') + ' aria-label="เลื่อนขึ้น">↑</button><button data-mv="' + i + '" data-d="1" ' + (i < arr.length - 1 ? '' : 'disabled') + ' aria-label="เลื่อนลง">↓</button><button class="dl" data-rm="' + i + '" aria-label="ลบ">✕</button></div></div><div class="eext">' + extra + '</div></div>';
@@ -353,6 +361,7 @@
     return chips +
       '<div class="card full"><div class="sec"><h3 style="margin:0">' + LISTS[k][0] + ' <span class="tag">' + arr.length + ' รายการ</span></h3>' + (A.dirty ? '<span class="pill w">ยังไม่บันทึก</span>' : '<span class="pill ok">v' + st.version + '</span>') + '</div>' +
       (ty === 'it' ? '<label class="f">ชื่อหัวข้อ</label><input class="i" data-ltitle="1" value="' + esc(A.edit.lists[k].title) + '"><div class="grid2"><div><label class="f">คำบนปุ่มผ่าน</label><input class="i" data-llab="yes" value="' + esc(A.edit.lists[k].yes || '') + '" placeholder="เช่น ครบ / พร้อม"></div><div><label class="f">คำบนปุ่มไม่ผ่าน</label><input class="i" data-llab="no" value="' + esc(A.edit.lists[k].no || '') + '" placeholder="เช่น ไม่ครบ / ไม่พร้อม"></div></div>' : '') + rows + '<button class="btn ghost" data-act="additem" style="margin-top:10px">+ เพิ่มรายการ</button></div>' +
+      (ty === 'rights' ? '<div class="card full"><p class="tag" style="margin:0">กำหนดชื่อสิทธิ์ และเลือกว่าสิทธิ์นั้นทำอะไรได้ แล้วไปมอบให้แต่ละคนที่แท็บ ผู้ใช้และสิทธิ์ · ผู้ใช้ 1 คนมีได้หลายสิทธิ์ · ลบสิทธิ์แล้ว ผู้ที่เคยได้จะไม่ได้ความสามารถนั้นอีก</p></div>' : '') +
       (ty === 'pos' ? '<div class="card full"><p class="tag" style="margin:0">ใช้ในหน้าสมัครใช้งานและหน้าจัดการผู้ใช้ · เปลี่ยนชื่อแล้วผู้ใช้ที่มีตำแหน่งเดิมจะเปลี่ยนตามอัตโนมัติ · ลบตำแหน่งแล้วผู้ใช้เดิมยังแสดงตำแหน่งเดิม จนกว่า Admin จะเปลี่ยนให้ในแท็บผู้ใช้</p></div>' : '') +
       '<div class="card full"><p class="tag" style="margin:0">บันทึกแล้วทุกเครื่องได้รายการใหม่เมื่อเริ่มเวรครั้งถัดไป เวรที่กำลังเช็คอยู่ใช้รายการเดิมจนจบเวร ประวัติเก่ายังแสดงชื่อรายการตามเดิม</p>' + (A.dirty ? '<button class="btn ghost" data-act="discard" style="margin-top:8px">ยกเลิกการแก้ไข</button>' : '') + '</div>';
   }
@@ -539,12 +548,12 @@
       '<div class="card full"><h3>ความเสี่ยง / ปัญหาที่รายงาน (' + A.risks.length + ')</h3>' + (A.risks.length ? A.risks.slice().reverse().slice(0, 40).map(function (r) { return '<div class="row"><div class="nm fm">' + esc(r.text) + '<br><span class="q">' + esc(r.name || '') + '</span></div><span class="tag">' + thDate(r.date) + ' ' + SH_S[r.shift] + '</span></div>'; }).join('') : '<p class="tag">ไม่มี</p>') + '</div>' + weightsCard();
   }
   function repStaff(A) {
-    var S = st.rep.data.staff, pos = {}, rt = { head: 0, quality: 0, admin: 0 };
-    S.forEach(function (u) { pos[u.pos || 'ไม่ระบุ'] = (pos[u.pos || 'ไม่ระบุ'] || 0) + 1; (u.rights || []).forEach(function (r) { if (r in rt) rt[r]++; }); });
+    var S = st.rep.data.staff, pos = {}, rt = {};
+    S.forEach(function (u) { pos[u.pos || 'ไม่ระบุ'] = (pos[u.pos || 'ไม่ระบุ'] || 0) + 1; (u.rights || []).forEach(function (r) { rt[r] = (rt[r] || 0) + 1; }); });
     var avg = function (a) { return a.length ? (sum(a) / a.length).toFixed(1) : '–'; };
     var ppl = Object.keys(A.person).sort(function (a, b) { return A.person[b].total - A.person[a].total; });
     return '<div class="card"><h3>เจ้าหน้าที่ในระบบ (' + S.length + ' คน)</h3>' + hbars(Object.keys(pos).map(function (k) { return [k, pos[k]]; }), ' คน') +
-      '<p class="tag" style="margin-top:8px">หัวหน้างาน ' + rt.head + ' · งานคุณภาพ ' + rt.quality + ' · Admin ' + rt.admin + '</p></div>' +
+      '<p class="tag" style="margin-top:8px">' + rightDefs().map(function (x) { return esc(x.n) + ' ' + (rt[x.id] || 0); }).join(' · ') + '</p></div>' +
       '<div class="card"><h3>อัตรากำลังเฉลี่ยต่อเวร</h3><p class="tag">จากสรุปเวรของ Inchart</p><div class="tw"><table><thead><tr><th>ตำแหน่ง</th><th>เช้า</th><th>บ่าย</th><th>ดึก</th></tr></thead><tbody>' +
       Object.keys(A.staff).map(function (k) { var b = A.staff[k]; return '<tr><td>' + esc(k) + '</td><td>' + avg(b.D) + '</td><td>' + avg(b.E) + '</td><td>' + avg(b.N) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
       '<div class="card full"><h3>จำนวนครั้งที่ส่งข้อมูล รายบุคคล</h3>' + (ppl.length ? '<div class="tw"><table><thead><tr><th>ชื่อ</th>' + ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].map(function (k) { return '<th>' + TYPE_N[k] + '</th>'; }).join('') + '<th>รวม</th></tr></thead><tbody>' +
@@ -642,6 +651,8 @@
     var me = st.me, open = me.open, P = st.pick;
     if (!P || !open.some(function (o) { return o.date === P.date && o.shift === P.shift; })) P = st.pick = { date: me.current.date, shift: me.current.shift, role: '' };
     var team = st.team || {}, night = P.shift === 'N';
+    if (!canCheck()) return topbar('สวัสดี ' + esc(me.user.nick || me.user.name), '', '<div style="text-align:right">' + (perm() >= 1 ? '<button class="btn sm ghost tb" data-act="toreport">รายงาน</button> ' : '') + (perm() >= 2 ? '<button class="btn sm ghost tb" data-act="toadmin">Admin</button>' : '') + '</div>') + chrome() +
+      '<div class="body narrow"><div class="card"><h3>ยังไม่มีสิทธิ์เช็คของ</h3><p>บัญชีนี้ยังไม่ได้รับสิทธิ์เจ้าหน้าที่ จึงรับหน้าที่ในเวรไม่ได้ ถ้าต้องการ ให้ Admin มอบสิทธิ์ให้</p></div><button class="btn ghost" data-act="logout">ออกจากระบบ</button></div>';
     var right = (me.via ? '<button class="btn sm ghost tb" data-act="switchuser">เปลี่ยนคน</button> ' : '') + (perm() >= 1 ? '<button class="btn sm ghost tb" data-act="toreport">รายงาน</button> ' : '') + (perm() >= 2 ? '<button class="btn sm ghost tb" data-act="toadmin">Admin</button>' : '');
     return topbar('สวัสดี ' + esc(me.user.nick || me.user.name), me.via ? 'ใช้งานผ่านคอมพิวเตอร์กลาง ER' : 'เลือกเวรและหน้าที่ของคุณ', '<div style="text-align:right">' + right + '</div>') + chrome() + '<div class="body narrow"><h3>เวร</h3><div class="grid3">' +
       open.map(function (o) { return '<button class="opt ' + (o.date === P.date && o.shift === P.shift ? 'on' : '') + '" data-pick="' + o.date + '|' + o.shift + '"><b>' + SH[o.shift].name.replace('เวร', '') + '</b><span>' + SHIFT_T[o.shift] + '<br>' + thDate(o.date) + '</span></button>'; }).join('') +
@@ -764,8 +775,10 @@
     if (act === 'delno') { A.del = null; return render(); }
     if (d.delok || d.del) { A.del = null; return API.call('deleteUser', { email: d.delok || d.del }).then(reloadUsers, fail); }
     if (act === 'adduser') { return API.call('addUser', { email: $('#nu-e').value, name: $('#nu-n').value }).then(function () { toast('เพิ่มแล้ว แจ้งให้เข้าระบบด้วยอีเมลนี้'); return reloadUsers(); }, fail); }
-    if (d.edl) { A.edl = d.edl; A.fdel = 0; if (d.edl === 'P' && !A.users) API.call('users').then(function (r) { A.users = r.users; render(); }, fail); return render(); }
+    if (d.edl) { A.edl = d.edl; A.fdel = 0; if ((d.edl === 'P' || d.edl === 'R') && !A.users) API.call('users').then(function (r) { A.users = r.users; render(); }, fail); return render(); }
     if (d.mv) { var ar = editArr(A.edl), i = +d.mv, j = i + +d.d, tmp = ar[i]; ar[i] = ar[j]; ar[j] = tmp; A.dirty = 1; render.keep = true; return render(); }
+    if (d.rcap != null) { var rdx = editArr('R')[+d.rcap], ci = rdx.can.indexOf(d.v); if (ci >= 0) rdx.can.splice(ci, 1); else rdx.can.push(d.v); A.dirty = 1; render.keep = true; return render(); }
+    if (d.rm && A.edl === 'R' && editArr('R')[+d.rm].id === 'admin') return toast('สิทธิ์ Admin ลบไม่ได้ เปลี่ยนชื่อได้');
     if (d.rm) { editArr(A.edl).splice(+d.rm, 1); A.dirty = 1; render.keep = true; return render(); }
     if (d.q) { var aq = editArr(A.edl)[+d.q]; if ('t' in aq) aq.t = Math.max(0, aq.t + +d.d); else aq.q = Math.max(0, aq.q + +d.d); A.dirty = 1; render.keep = true; return render(); }
     if (d.ex) { var ae = editArr(A.edl)[+d.ex], cur = ae.e == null ? (A.edl === 'N' ? 1 : 0) : +ae.e; ae.e = Math.min(10, Math.max(0, cur + +d.d)); A.dirty = 1; render.keep = true; return render(); }
@@ -780,7 +793,7 @@
       if (d.xc === 'nurses') cx.defaultNurses = Math.max(1, cx.defaultNurses + dv); if (d.xc === 'hrs') cx.hrs = Math.max(1, r1(cx.hrs + dv));
       A.dirty = 1; render.keep = true; return render(); }
     if (d.kt) { editArr(A.edl)[+d.kt][1] = d.v; A.dirty = 1; render.keep = true; return render(); }
-    if (act === 'additem') { var ty = LISTS[A.edl][1]; var ea = editArr(A.edl), lastIt = ea[ea.length - 1]; ea.push(ty === 'pos' ? { n: 'ตำแหน่งใหม่' } : ty === 'it' ? (function () { var o = { n: 'รายการใหม่', q: 1, sub: [], e: A.edl === 'L' || A.edl === 'MD' ? 1 : 0 }; if (lastIt && lastIt.g) o.g = lastIt.g; return o; })() : ty === 'narc' ? { n: 'ยาใหม่', t: 1, e: 1 } : ty === 'form' ? { n: uniqName('รายการใหม่'), k: 'c' } : ['ตัวชี้วัดใหม่', 'c']); A.dirty = 1; render(); var bd = $('#app .body'); bd.scrollTop = bd.scrollHeight; return; }
+    if (act === 'additem') { var ty = LISTS[A.edl][1]; var ea = editArr(A.edl), lastIt = ea[ea.length - 1]; ea.push(ty === 'rights' ? { id: 'r' + Date.now().toString(36), n: 'สิทธิ์ใหม่', can: [] } : ty === 'pos' ? { n: 'ตำแหน่งใหม่' } : ty === 'it' ? (function () { var o = { n: 'รายการใหม่', q: 1, sub: [], e: A.edl === 'L' || A.edl === 'MD' ? 1 : 0 }; if (lastIt && lastIt.g) o.g = lastIt.g; return o; })() : ty === 'narc' ? { n: 'ยาใหม่', t: 1, e: 1 } : ty === 'form' ? { n: uniqName('รายการใหม่'), k: 'c' } : ['ตัวชี้วัดใหม่', 'c']); A.dirty = 1; render(); var bd = $('#app .body'); bd.scrollTop = bd.scrollHeight; return; }
     if (act === 'discard') { A.edit = null; A.dirty = 0; A.fdel = 0; return render(); }
     if (act === 'savecfg') {
       var ren = {}; if (A.edit._pos) { var pn = A.edit._pos.map(function (x) { return String(x.n || '').trim(); }).filter(Boolean);

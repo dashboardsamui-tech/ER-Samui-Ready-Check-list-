@@ -205,7 +205,8 @@ test('expiry dates carry over for M1/M2 too', () => {
 });
 test('rights: several per user, quality sees reports, legacy 0/1/2 values, last-admin guard', () => {
   const s = withStaff();
-  assert.deepStrictEqual(C.parseRights(2), ['admin']); assert.deepStrictEqual(C.parseRights('1'), ['head']); assert.deepStrictEqual(C.parseRights('admin,shared'), ['shared']);
+  assert.deepStrictEqual(C.parseRights(2), ['staff', 'admin']); assert.deepStrictEqual(C.parseRights('1'), ['staff', 'head']); assert.deepStrictEqual(C.parseRights('admin,shared'), ['shared']);
+  assert.deepStrictEqual(C.parseRights('head'), ['staff', 'head']); assert.deepStrictEqual(C.parseRights('~,head'), ['head']); // older rows: everyone was staff
   C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['quality', 'head', 'bogus'] });
   const a = C.handle(s, MORNING, 'a@gmail.com', 'me').user;
   assert.deepStrictEqual(a.rights, ['quality', 'head']); assert.strictEqual(a.perm, 1);
@@ -220,12 +221,13 @@ test('rights: several per user, quality sees reports, legacy 0/1/2 values, last-
 test('shared ward account: pick a name, staff rights only, records under that person', () => {
   const s = withStaff();
   C.handle(s, MORNING, 'admin@gmail.com', 'addUser', { email: 'ward@gmail.com', name: 'คอม ER', rights: ['shared'] });
-  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['head'] });
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['staff', 'head'] });
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'b@gmail.com', rights: ['quality'] }); // no staff right: not in the list
   const me = C.handle(s, MORNING, 'ward@gmail.com', 'me');
   assert.strictEqual(me.user.shared, true); assert.strictEqual(me.config, undefined);
   throwsCode(() => C.handle(s, MORNING, 'ward@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' }), 'pick_user');
   const list = C.handle(s, MORNING, 'ward@gmail.com', 'pickList').users.map(u => u.email);
-  assert.ok(list.includes('a@gmail.com') && !list.includes('ward@gmail.com') && !list.includes('admin@gmail.com'));
+  assert.ok(list.includes('a@gmail.com') && !list.includes('ward@gmail.com') && !list.includes('admin@gmail.com') && !list.includes('b@gmail.com'));
   throwsCode(() => C.handle(s, MORNING, 'ward@gmail.com', 'actAs', { email: 'admin@gmail.com' }), 'not_found');
   const as = C.handle(s, MORNING, 'ward@gmail.com', 'actAs', { email: 'a@gmail.com' });
   assert.strictEqual(as.as, 'a@gmail.com'); assert.strictEqual(as.user.perm, 0); assert.strictEqual(as.via, 'ward@gmail.com');
@@ -283,5 +285,20 @@ test('positions: admin edits list, renames follow users; many rights per user', 
   a = C.handle(s, MORNING, 'admin@gmail.com', 'users').users.find(u => u.email === 'a@gmail.com');
   assert.strictEqual(a.pos, 'พยาบาล PN');
   throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'setUser', { email: 'a@gmail.com', pos: 'x' }), 'forbidden');
+});
+test('rights are assigned by Admin: no automatic staff, custom rights with chosen abilities', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['quality'] });
+  throwsCode(() => C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' }), 'forbidden');
+  assert.strictEqual(C.handle(s, MORNING, 'a@gmail.com', 'me').user.check, false);
+  const c = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
+  c.rightDefs.push({ id: 'r1', n: 'ผู้ตรวจยา', can: ['check', 'report', 'zzz'] });
+  c.rightDefs = c.rightDefs.filter(x => x.id !== 'admin').concat([{ id: 'admin', n: 'ผู้ดูแล', can: [] }]);
+  const cfg = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c }).config;
+  assert.deepStrictEqual(cfg.rightDefs.find(x => x.id === 'r1').can, ['check', 'report']);
+  assert.deepStrictEqual(cfg.rightDefs.find(x => x.id === 'admin').can, ['admin']); // Admin right can't be weakened
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['r1'] });
+  const a = C.handle(s, MORNING, 'a@gmail.com', 'me').user; assert.strictEqual(a.check, true); assert.strictEqual(a.perm, 1);
+  C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' });
 });
 console.log(`\n${pass} passed`);
