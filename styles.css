@@ -141,3 +141,4 @@ svg.tc .ln{fill:none;stroke:var(--c1);stroke-width:2;stroke-linejoin:round;strok
 .expday{border-color:var(--warn);background:var(--warnbg)}.expday b{color:var(--warn)}
 .exp.need input{border-color:var(--warn);border-width:2px}.exp{flex-wrap:wrap}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lerr{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--redbg);color:var(--red);font-size:14px;overflow-wrap:anywhere}

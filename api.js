@@ -106,7 +106,15 @@ var ErApi = (function () {
   function remoteCall(action, data, auth) {
     var body = JSON.stringify({ action: action, data: data || {}, session: auth.session, idToken: auth.idToken });
     return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, redirect: 'follow' })
-      .then(function (r) { if (!r.ok) throw codeErr('network', 'เชื่อมต่อหลังบ้านไม่ได้ (' + r.status + ')'); return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw codeErr('network', 'เชื่อมต่อหลังบ้านไม่ได้ (' + r.status + ')');
+        return r.text().then(function (t) {
+          try { return JSON.parse(t); } catch (e) {
+            var m = /(?:Type|Reference|Syntax|Range)?Error:[^<]{0,140}/.exec(t) || /<title>([^<]*)<\/title>/i.exec(t);
+            throw codeErr('backend', 'หลังบ้าน (Apps Script) ทำงานผิดพลาด' + (m ? ': ' + (m[1] || m[0]).trim() : '') + ' — ตรวจว่าวางโค้ดครบทั้ง 2 ไฟล์ และกด Deploy เป็น New version แล้ว');
+          }
+        });
+      })
       .then(function (j) { if (!j.ok) throw codeErr(j.code, j.message); return j.result; }, function (e) { if (e.code) throw e; throw codeErr('network', 'ไม่มีอินเทอร์เน็ต หรือเชื่อมต่อไม่ได้'); });
   }
 

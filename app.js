@@ -75,7 +75,7 @@
     return topbar('ใครกำลังใช้งาน?', 'คอมพิวเตอร์กลาง ER · ' + esc(st.me.email), '<button class="btn sm ghost tb" data-act="logout">ออก</button>') + chrome() +
       '<div class="body narrow"><div class="card"><label class="f" for="pq">ค้นหาชื่อ / ชื่อเล่น</label><input class="i" id="pq" data-pq="1" value="' + esc(st.pickq || '') + '" autocomplete="off" placeholder="พิมพ์ชื่อ…"><p class="tag" style="margin:8px 0 0">ข้อมูลที่บันทึกจะเป็นชื่อของคุณ บัญชีกลางใช้ได้เฉพาะงานเช็คและสรุปเวร หน้ารายงานและ Admin ต้องเข้าด้วย Gmail ของตัวเอง</p></div>' + list + '</div>';
   }
-  function onGoogle(resp) { st.busy = true; render(); API.login(resp.credential).then(function (me) { afterMe(me); }, fail); }
+  function onGoogle(resp) { st.busy = true; st.loginErr = ''; render(); API.login(resp.credential).then(function (me) { afterMe(me); }, function (e) { st.busy = false; API.logout(); st.scr = 'login'; st.loginErr = (e && e.message || 'เข้าสู่ระบบไม่สำเร็จ') + (e && e.code ? ' [' + e.code + ']' : ''); render(); }); }
   function endSession(title, msg) {
     var w = st.work;
     var finish = function () {
@@ -604,7 +604,7 @@
     else if (st.scr === 'login') {
       h = '<div class="hero"><svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="14" fill="#fff"/><path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="#1565c0"/></svg><h2>ER Samui Daily Check</h2><p>เช็คความพร้อมใช้ และสรุปเวร<br>งานอุบัติเหตุและฉุกเฉิน โรงพยาบาลเกาะสมุย</p></div>' + chrome() + '<div class="body narrow"><div class="card">' +
         (st.busy ? '<p style="text-align:center"><span class="spin"></span> กำลังเข้าสู่ระบบ…</p>' : !API.DEMO && IN_APP ? inAppNotice() : API.DEMO ? '<h3>เลือกบัญชีทดลอง</h3>' + API.DEMO_ACCOUNTS.map(function (a) { return '<button class="acct" data-demo="' + esc(a.e) + '"><span class="av">' + esc(a.label[0]) + '</span><span><b>' + esc(a.label) + '</b><br><small>' + esc(a.e) + '</small></span><span></span></button>'; }).join('') : '<div id="gbtn"></div>') +
-        '<p class="tag" style="margin:10px 0 0">ใช้ Gmail ของตัวเองได้ ครั้งแรกต้องสมัครและรอหัวหน้าหน่วยอนุมัติ</p></div></div>';
+        (st.loginErr && !st.busy ? '<div class="lerr"><b>เข้าสู่ระบบไม่สำเร็จ</b><br>' + esc(st.loginErr) + '</div>' : '') + '<p class="tag" style="margin:10px 0 0">ใช้ Gmail ของตัวเองได้ ครั้งแรกต้องสมัครและรอหัวหน้าหน่วยอนุมัติ</p></div></div>';
     }
     else if (st.scr === 'reg') {
       var r = st.reg;
