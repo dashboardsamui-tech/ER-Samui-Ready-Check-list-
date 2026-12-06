@@ -115,7 +115,10 @@
       else if (t === 'S') d = { f: {}, opt: {}, risk: '', kpi: {} };
     }
     d.chk = d.chk || {}; d.note = d.note || {}; d.exp = d.exp || {}; d.nc = d.nc || {}; d.f = d.f || {}; d.opt = d.opt || {}; d.kpi = d.kpi || {};
-    if (prevExp && (CL.indexOf(t) >= 0 || t === 'N')) Object.keys(prevExp).forEach(function (k) { if (!d.exp[k] && prevExp[k]) d.exp[k] = prevExp[k]; }); // Exp dates stay until someone changes them
+    if (!saved && !latest && (CL.indexOf(t) >= 0 || t === 'N') && !st.work.adm && isExpDay(st.work.date) && hasExp(t) && !(prevExp && prevExp._d === st.work.date)) {
+      d.reExp = true; d.expPrev = clone(prevExp || {}); delete d.expPrev._d; d.exp = {}; // the 1st/15th: every Exp date entered again
+    }
+    if (prevExp && !d.reExp && (CL.indexOf(t) >= 0 || t === 'N')) Object.keys(prevExp).forEach(function (k) { if (!d.exp[k] && prevExp[k]) d.exp[k] = prevExp[k]; }); // Exp dates stay until someone changes them
     return (st.drafts[t] = d);
   }
   function touch(t) { st.dirty[t] = 1; LS.set(dkey(t), st.drafts[t]); }
@@ -146,22 +149,42 @@
     return n < 0 ? '<span class="pill bad">หมดอายุแล้ว ' + (-n) + ' วัน</span>' : n === 0 ? '<span class="pill bad">หมดอายุวันนี้</span>' : n <= 30 ? '<span class="pill w">เหลือ ' + n + ' วัน</span>' : '<span class="pill ok">เหลือ ' + n + ' วัน</span>';
   }
   function expKeys(key, n) { var o = []; for (var j = 0; j < n; j++) o.push(j ? key + '#' + (j + 1) : key); return o; }
-  function expRows(attr, map, key, n) {
-    return expKeys(key, n).map(function (k, j) { return '<div class="exp">Exp' + (n > 1 ? ' ' + (j + 1) : '') + ' <input class="i" type="date" ' + attr + '="' + esc(k) + '" value="' + esc(map[k] || '') + '"> ' + expTag(map[k]) + '</div>'; }).join('');
+  // attr: data-exp (value "t|key") or data-nexp (value "key"); t = record type the draft belongs to
+  function expRows(t, key, n) {
+    var d = draft(t), attr = t === 'N' ? 'data-nexp' : 'data-exp';
+    return expKeys(key, n).map(function (k, j) {
+      var v = d.exp[k] || '', pv = d.reExp && d.expPrev ? d.expPrev[k] : '', ref = t === 'N' ? k : t + '|' + k;
+      return '<div class="exp' + (d.reExp && !v ? ' need' : '') + '">Exp' + (n > 1 ? ' ' + (j + 1) : '') + ' <input class="i" type="date" ' + attr + '="' + esc(ref) + '" value="' + esc(v) + '"> ' + expTag(v) +
+        (d.reExp && !v ? (pv ? '<span class="tag">ครั้งก่อน ' + thDate(pv) + '</span> <button class="btn sm ghost" data-useprev="' + esc(t + '|' + k) + '">ยืนยันวันเดิม</button>' : '<span class="pill w">ต้องลงใหม่</span>') : '') + '</div>';
+    }).join('');
   }
+  function isExpDay(date) { var dd = +String(date).slice(8, 10); return (st.cfg.expDays || []).indexOf(dd) >= 0; }
+  function expMissing(t) { // Exp slots still empty in a re-entry draft
+    var d = draft(t); if (!d.reExp) return 0; var n = 0;
+    if (t === 'N') st.cfg.narc.forEach(function (x) { expKeys(x.n, x.e == null ? 1 : +x.e).forEach(function (k) { if (!d.exp[k]) n++; }); });
+    else st.cfg.lists[t].items.forEach(function (x) { expKeys(x.n, +x.e || 0).forEach(function (k) { if (!d.exp[k]) n++; }); });
+    return n;
+  }
+  function hasExp(t) { return t === 'N' ? st.cfg.narc.some(function (x) { return x.e == null || +x.e; }) : CL.indexOf(t) >= 0 && st.cfg.lists[t].items.some(function (x) { return +x.e; }); }
+  function expBanner(types) {
+    var need = types.filter(function (t) { return draft(t).reExp; }); if (!need.length) return '';
+    var left = need.reduce(function (a, t) { return a + expMissing(t); }, 0), day = +String(st.work.date).slice(8, 10);
+    return '<div class="card full expday"><b>วันที่ ' + day + ' วันตรวจวันหมดอายุ</b><p style="margin:4px 0 0">ดูวัน Exp ที่ตัวยาจริงแล้วลงใหม่ทุกช่อง ถ้าเป็นล็อตเดิมให้กด "ยืนยันวันเดิม" ' + (left ? '<span class="pill w">เหลือ ' + left + ' ช่อง</span>' : '<span class="pill ok">ลงครบแล้ว</span>') + '</p></div>';
+  }
+  function lab(t, w) { var l = st.cfg.lists[t]; return l && l[w] || (w === 'yes' ? 'พร้อม' : 'ไม่พร้อม'); }
   function row(t, key, label, q, sub, nExp) {
     var d = draft(t), v = d.chk[key], a = esc(t + '|' + key);
     return '<div class="row"><div class="nm ' + (sub ? 'sub' : '') + '">' + esc(label) + (q !== '' ? ' <span class="q">× ' + esc(q) + '</span>' : '') + '</div>' +
-      '<div class="yn"><button class="y ' + (v === 'y' ? 'on' : '') + '" data-k="' + a + '" data-v="y">พร้อม</button><button class="n ' + (v === 'n' ? 'on' : '') + '" data-k="' + a + '" data-v="n">ไม่พร้อม</button></div>' +
-      (nExp ? expKeys(key, nExp).map(function (k, j) { return '<div class="exp">Exp' + (nExp > 1 ? ' ' + (j + 1) : '') + ' <input class="i" type="date" data-exp="' + esc(t + '|' + k) + '" value="' + esc(d.exp[k] || '') + '"> ' + expTag(d.exp[k]) + '</div>'; }).join('') : '') +
+      '<div class="yn"><button class="y ' + (v === 'y' ? 'on' : '') + '" data-k="' + a + '" data-v="y">' + esc(lab(t, 'yes')) + '</button><button class="n ' + (v === 'n' ? 'on' : '') + '" data-k="' + a + '" data-v="n">' + esc(lab(t, 'no')) + '</button></div>' +
+      (nExp ? expRows(t, key, nExp) : '') +
       (v === 'n' ? '<div class="note"><input class="i" placeholder="ปัญหา / ส่งซ่อม / แจ้งใคร" data-note="' + a + '" value="' + esc(d.note[key] || '') + '"></div>' : '') + '</div>';
   }
   function checklist(g) {
     var p = gprog(g);
-    var h = '<div class="card full"><div class="sec"><div><b>' + p[0] + '/' + p[1] + '</b> รายการ' + (g.length > 1 ? ' · รวมงาน M1 ให้อัตโนมัติ' : '') + '</div></div><div class="prog"><i style="width:' + (p[1] ? p[0] / p[1] * 100 : 0) + '%"></i></div></div>';
+    var h = expBanner(g) + '<div class="card full"><div class="sec"><div><b>' + p[0] + '/' + p[1] + '</b> รายการ' + (g.length > 1 ? ' · รวมงาน M1 ให้อัตโนมัติ' : '') + '</div></div><div class="prog"><i style="width:' + (p[1] ? p[0] / p[1] * 100 : 0) + '%"></i></div></div>';
     g.forEach(function (t) {
       var l = st.cfg.lists[t], pp = progOf(t);
-      h += '<div class="card full"><div class="sec"><h3 style="margin:0">' + esc(l.title) + ' <span class="tag">' + pp[0] + '/' + pp[1] + '</span></h3><button class="btn sm ghost" data-all="' + t + '">พร้อมทั้งหมด</button></div>' + (l.items.some(function (x) { return +x.e; }) ? '<p class="tag" style="margin:0 0 4px">วัน Exp ที่กรอกไว้จะติดไปทุกเวรอัตโนมัติ แก้เฉพาะเมื่อเปลี่ยนล็อตยา</p>' : '') + '<div class="lst">';
+      h += '<div class="card full"><div class="sec"><h3 style="margin:0">' + esc(l.title) + ' <span class="tag">' + pp[0] + '/' + pp[1] + '</span></h3><button class="btn sm ghost" data-all="' + t + '">' + esc(lab(t, 'yes')) + 'ทั้งหมด</button></div>' + (l.items.some(function (x) { return +x.e; }) ? '<p class="tag" style="margin:0 0 4px">วัน Exp ที่กรอกไว้จะติดไปทุกเวรอัตโนมัติ' + ((st.cfg.expDays || []).length ? ' และต้องลงใหม่ทุกวันที่ ' + st.cfg.expDays.join(', ') + ' ของเดือน' : '') + '</p>' : '') + '<div class="lst">';
       var lastG = null;
       l.items.forEach(function (x) { if (x.g && x.g !== lastG) h += '<h4 class="grph">' + esc(x.g) + '</h4>'; lastG = x.g || lastG; var g = row(t, x.n, x.n, x.q, 0, +x.e || 0); x.sub.forEach(function (s) { g += row(t, x.n + '>' + s, s, '', 1, 0); }); h += '<div class="grp">' + g + '</div>'; });
       h += '</div></div>';
@@ -183,7 +206,7 @@
   function stp(n, f, v, lab) { return '<div class="nf"><label>' + lab + '</label><div class="step sm"><button data-nk="' + esc(n) + '" data-nf="' + f + '" data-d="-1" aria-label="ลด ' + lab + '">−</button><output>' + v + '</output><button data-nk="' + esc(n) + '" data-nf="' + f + '" data-d="1" aria-label="เพิ่ม ' + lab + '">+</button></div></div>'; }
   function narcView() {
     var d = draft('N'), all = st.cfg.narc, ok = all.filter(function (x) { return narcOk(x); }).length;
-    return '<div class="card full"><div class="sec"><div><b>' + ok + '/' + all.length + '</b> ตรงกัน</div></div><div class="prog"><i style="width:' + (all.length ? ok / all.length * 100 : 0) + '%"></i></div><p class="tag" style="margin:6px 0 0">กฎ: คงเหลือ + ซาก = Total · ซาก = ใบ ยส. · วัน Exp ที่กรอกไว้จะติดไปทุกเวร</p></div>' +
+    return expBanner(['N']) + '<div class="card full"><div class="sec"><div><b>' + ok + '/' + all.length + '</b> ตรงกัน</div></div><div class="prog"><i style="width:' + (all.length ? ok / all.length * 100 : 0) + '%"></i></div><p class="tag" style="margin:6px 0 0">กฎ: คงเหลือ + ซาก = Total · ซาก = ใบ ยส. · วัน Exp ติดไปทุกเวร' + ((st.cfg.expDays || []).length ? ' ลงใหม่ทุกวันที่ ' + st.cfg.expDays.join(', ') : '') + '</p></div>' +
       all.map(function (x) {
         var o = d.nc[x.n] || (d.nc[x.n] = { l: x.t, u: 0, y: 0 }), s1 = o.l + o.u - x.t, s2 = o.u - o.y, m = [];
         if (s1) m.push('คงเหลือ + ซาก = ' + (o.l + o.u) + ' ' + (s1 > 0 ? 'เกิน' : 'ขาด') + ' Total ' + Math.abs(s1));
@@ -191,7 +214,7 @@
         return '<div class="card ' + (m.length ? 'warnc' : '') + '"><div class="sec"><b>' + esc(x.n) + '</b><span>Total ' + x.t + ' ' + (m.length ? '<span class="pill bad">ไม่ตรง</span>' : '<span class="pill ok">ตรง</span>') + '</span></div>' +
           '<div class="nfs">' + stp(x.n, 'l', o.l, 'คงเหลือในตู้') + (x.ys ? stp(x.n, 'u', o.u, 'ซาก (Amp)') + stp(x.n, 'y', o.y, 'ใบ ยส.') : stp(x.n, 'u', o.u, 'ใช้ไป')) + '</div>' +
           m.map(function (t) { return '<p class="err">' + t + '</p>'; }).join('') +
-          '<div style="margin-top:6px;display:grid;gap:4px">' + expRows('data-nexp', d.exp, x.n, x.e == null ? 1 : +x.e) + '</div></div>';
+          '<div style="margin-top:6px;display:grid;gap:4px">' + expRows('N', x.n, x.e == null ? 1 : +x.e) + '</div></div>';
       }).join('');
   }
   function overView() {
@@ -293,7 +316,8 @@
     return '<div class="card full"><div class="sec"><h3 style="margin:0">ค่าอื่นๆ</h3>' + (A.dirty ? '<span class="pill w">ยังไม่บันทึก</span>' : '<span class="pill ok">v' + st.version + '</span>') + '</div>' +
       num('tmin', c.temp.min, 0.5, 'อุณหภูมิตู้เย็นต่ำสุด', '°C') + num('tmax', c.temp.max, 0.5, 'อุณหภูมิตู้เย็นสูงสุด', '°C') +
       num('nurses', c.defaultNurses, 1, 'จำนวนพยาบาลตั้งต้น', 'ใช้เมื่อยังไม่กรอกสรุปเวร') + num('hrs', c.hrs, 0.5, 'เวลาทำงานจริงต่อเวร', 'ชม./คน') +
-      '<p class="tag">เกณฑ์ชั่วโมงต่อ ESI ปรับได้ที่หน้าแดชบอร์ด</p></div>';
+      '<label class="f" for="xd">วันที่ต้องลงวัน Exp ใหม่ทุกเดือน (คั่นด้วย ,)</label><input class="i" id="xd" data-expdays="1" inputmode="numeric" value="' + esc((c.expDays || []).join(', ')) + '" placeholder="เช่น 1, 15">' +
+      '<p class="tag">เว้นว่าง = ไม่บังคับลงใหม่ · เกณฑ์ชั่วโมงต่อ ESI ปรับได้ที่หน้ารายงาน แท็บผู้ป่วย/ภาระงาน</p></div>';
   }
   function admUsers() {
     var U = st.admin.users; if (!U) return '<div class="card"><span class="spin"></span> กำลังโหลด…</div>';
@@ -324,7 +348,7 @@
     }).join('');
     return chips +
       '<div class="card full"><div class="sec"><h3 style="margin:0">' + LISTS[k][0] + ' <span class="tag">' + arr.length + ' รายการ</span></h3>' + (A.dirty ? '<span class="pill w">ยังไม่บันทึก</span>' : '<span class="pill ok">v' + st.version + '</span>') + '</div>' +
-      (ty === 'it' ? '<label class="f">ชื่อหัวข้อ</label><input class="i" data-ltitle="1" value="' + esc(A.edit.lists[k].title) + '">' : '') + rows + '<button class="btn ghost" data-act="additem" style="margin-top:10px">+ เพิ่มรายการ</button></div>' +
+      (ty === 'it' ? '<label class="f">ชื่อหัวข้อ</label><input class="i" data-ltitle="1" value="' + esc(A.edit.lists[k].title) + '"><div class="grid2"><div><label class="f">คำบนปุ่มผ่าน</label><input class="i" data-llab="yes" value="' + esc(A.edit.lists[k].yes || '') + '" placeholder="เช่น ครบ / พร้อม"></div><div><label class="f">คำบนปุ่มไม่ผ่าน</label><input class="i" data-llab="no" value="' + esc(A.edit.lists[k].no || '') + '" placeholder="เช่น ไม่ครบ / ไม่พร้อม"></div></div>' : '') + rows + '<button class="btn ghost" data-act="additem" style="margin-top:10px">+ เพิ่มรายการ</button></div>' +
       '<div class="card full"><p class="tag" style="margin:0">บันทึกแล้วทุกเครื่องได้รายการใหม่เมื่อเริ่มเวรครั้งถัดไป เวรที่กำลังเช็คอยู่ใช้รายการเดิมจนจบเวร ประวัติเก่ายังแสดงชื่อรายการตามเดิม</p>' + (A.dirty ? '<button class="btn ghost" data-act="discard" style="margin-top:8px">ยกเลิกการแก้ไข</button>' : '') + '</div>';
   }
   function admRoles() {
@@ -395,7 +419,7 @@
     // latest expiry date per item (records come sorted date|shift|type; re-sort by time)
     D.records.slice().sort(function (a, b) { return a.ts < b.ts ? -1 : 1; }).forEach(function (r) {
       if ((CL.indexOf(r.type) < 0 && r.type !== 'N') || !r.p.exp) return;
-      Object.keys(r.p.exp).forEach(function (k) { if (r.p.exp[k]) A.exp[r.type + '|' + k] = { type: r.type, item: k.replace('>', ' › ').replace(/#(\d+)$/, ' (Exp $1)'), date: r.p.exp[k] }; });
+      Object.keys(r.p.exp).forEach(function (k) { if (k.charAt(0) !== '_' && r.p.exp[k]) A.exp[r.type + '|' + k] = { type: r.type, item: k.replace('>', ' › ').replace(/#(\d+)$/, ' (Exp $1)'), date: r.p.exp[k] }; });
     });
     A.hist.sort(function (a, b) { return a.s.date !== b.s.date ? (a.s.date < b.s.date ? 1 : -1) : SH_ORD[b.s.shift] - SH_ORD[a.s.shift]; });
     A.withE = A.slots.filter(function (s) { return s.esi; });
@@ -404,7 +428,7 @@
   function histResult(h) {
     var p = h.r.p, k = h.k;
     if (CL.indexOf(k) >= 0) { var keys = listKeys(k), y = keys.filter(function (x) { return p.chk && p.chk[x] === 'y'; }).length, n = Object.keys(p.chk || {}).filter(function (x) { return p.chk[x] === 'n'; }).length;
-      return [n ? 'bad' : y >= keys.length ? 'ok' : 'w', n ? 'ไม่พร้อม ' + n + ' รายการ' : 'พร้อม ' + y + '/' + keys.length]; }
+      return [n ? 'bad' : y >= keys.length ? 'ok' : 'w', n ? lab(k, 'no') + ' ' + n + ' รายการ' : lab(k, 'yes') + ' ' + y + '/' + keys.length]; }
     if (k === 'T') { var bad = p.temp < st.cfg.temp.min || p.temp > st.cfg.temp.max; return [bad ? 'bad' : 'ok', (p.temp != null ? (+p.temp).toFixed(1) : '—') + ' °C' + (bad ? ' นอกช่วง' : '')]; }
     if (k === 'E') return ['ok', sum(p.esi || []) + ' ราย'];
     if (k === 'N') { var ok = st.cfg.narc.filter(function (x) { return narcOk(x, p); }).length; return [ok === st.cfg.narc.length ? 'ok' : 'bad', 'ตรง ' + ok + '/' + st.cfg.narc.length]; }
@@ -412,7 +436,7 @@
   }
   function histDetail(h) {
     var p = h.r.p, k = h.k, o = [];
-    if (CL.indexOf(k) >= 0) Object.keys(p.chk || {}).forEach(function (x) { if (p.chk[x] === 'n') o.push('ไม่พร้อม: ' + x.replace('>', ' › ') + (p.note && p.note[x] ? ' — ' + p.note[x] : '')); });
+    if (CL.indexOf(k) >= 0) Object.keys(p.chk || {}).forEach(function (x) { if (p.chk[x] === 'n') o.push(lab(k, 'no') + ': ' + x.replace('>', ' › ') + (p.note && p.note[x] ? ' — ' + p.note[x] : '')); });
     if (k === 'T' && p.fix) o.push('การแก้ไข: ' + p.fix);
     if (k === 'E') o.push(ESI_N.map(function (n, i) { return 'ESI ' + (i + 1) + ': ' + ((p.esi || [])[i] || 0); }).join(' · '));
     if (k === 'N') st.cfg.narc.forEach(function (x) { var c = p.nc && p.nc[x.n]; if (c && !narcOk(x, p)) o.push(x.n + ': คงเหลือ ' + c.l + ' · ซาก ' + c.u + (x.ys ? ' · ใบ ยส. ' + c.y : '')); });
@@ -692,7 +716,8 @@
     // --- work ---
     if (d.tab) { st.tab = +d.tab; if (tabsFor(w)[st.tab].k === 'D' && perm() >= 1 && !st.dash) loadDash(7); return render(); }
     if (d.k) { var kk = d.k.split('|'), dd = draft(kk[0]); dd.chk[kk[1]] = dd.chk[kk[1]] === d.v ? undefined : d.v; if (!dd.chk[kk[1]]) delete dd.chk[kk[1]]; touch(kk[0]); render.keep = true; return render(); }
-    if (d.all) { var l = st.cfg.lists[d.all], da = draft(d.all); itemKeys(l).forEach(function (k) { if (!da.chk[k]) da.chk[k] = 'y'; }); touch(d.all); toast('ทำเครื่องหมายพร้อมใช้ทั้งหมดแล้ว แก้รายการที่ไม่พร้อมได้'); render.keep = true; return render(); }
+    if (d.useprev) { var up = d.useprev.split('|'), du = draft(up[0]); du.exp[up[1]] = du.expPrev[up[1]]; touch(up[0]); render.keep = true; return render(); }
+    if (d.all) { var l = st.cfg.lists[d.all], da = draft(d.all); itemKeys(l).forEach(function (k) { if (!da.chk[k]) da.chk[k] = 'y'; }); touch(d.all); toast('ทำเครื่องหมาย "' + lab(d.all, 'yes') + '" ทั้งหมดแล้ว แก้รายการที่ไม่' + lab(d.all, 'yes') + 'ได้'); render.keep = true; return render(); }
     if (d.temp) { var dt = draft('T'); dt.temp = dt.temp == null ? 4 : Math.round((dt.temp + +d.temp) * 10) / 10; touch('T'); return render(); }
     if (d.esi) { var de = draft('E'); de.esi[+d.esi] = Math.max(0, de.esi[+d.esi] + +d.d); touch('E'); st.esiTaps = (st.esiTaps || 0) + 1; if (st.esiTaps % 10 === 0) sendType('E', true); render.keep = true; return render(); }
     if (d.nk) { var dn = draft('N'), x = st.cfg.narc.filter(function (n) { return n.n === d.nk; })[0], o = dn.nc[d.nk] || (dn.nc[d.nk] = { l: x.t, u: 0, y: 0 }); o[d.nf] = Math.max(0, o[d.nf] + +d.d); touch('N'); render.keep = true; return render(); }
@@ -704,7 +729,9 @@
     if (act === 'save') {
       var T = tabsFor(w)[st.tab], types = typesOfTab(T);
       if (T.k === 'T') { var tt = draft('T'); if (tt.temp == null) return toast('กรุณาบันทึกอุณหภูมิ'); if ((tt.temp < st.cfg.temp.min || tt.temp > st.cfg.temp.max) && !String(tt.fix || '').trim()) return toast('อุณหภูมินอกช่วง กรุณาใส่การแก้ไข'); }
-      types.forEach(function (t) { sendType(t, true); });
+      var miss = types.reduce(function (a, t) { return a + expMissing(t); }, 0);
+      if (miss) { render.keep = true; render(); return toast('วันนี้ต้องลงวัน Exp ใหม่ทุกช่อง ยังเหลือ ' + miss + ' ช่อง'); }
+      types.forEach(function (t) { var dt = draft(t); if (dt.reExp) { dt.exp._d = w.date; dt.reExp = false; delete dt.expPrev; } else if (dt.exp && dt.exp._d == null && hasExp(t) && isExpDay(w.date) && !w.adm) dt.exp._d = w.date; sendType(t, true); });
       if (st.tab < tabsFor(w).length - 1) st.tab++;
       toast(API.pending() ? 'บันทึกแล้ว กำลังส่งขึ้นระบบ' : 'บันทึกแล้ว');
       return render();
@@ -769,6 +796,8 @@
       if (d.ys != null) { if (t.checked) arr[+d.ys].ys = 1; else delete arr[+d.ys].ys; ch = true; }
       if (d.grp != null) { if (t.value.trim()) arr[+d.grp].g = t.value.trim(); else delete arr[+d.grp].g; ch = true; }
       if (d.ltitle) { st.admin.edit.lists[st.admin.edl].title = t.value; ch = true; }
+      if (d.llab) { st.admin.edit.lists[st.admin.edl][d.llab] = t.value.trim(); ch = true; }
+      if (d.expdays != null) { st.admin.edit.expDays = t.value.split(/[ ,]+/).map(Number).filter(function (v) { return v >= 1 && v <= 31; }); ch = true; }
       var fsc = st.admin.edit.form[st.admin.fsec];
       if (d.fst && fsc) { fsc.t = t.value; ch = true; }
       if (d.fchk && fsc) { if (t.checked) fsc.chk = 1; else delete fsc.chk; ch = true; }

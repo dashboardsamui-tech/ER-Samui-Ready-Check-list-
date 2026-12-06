@@ -98,6 +98,9 @@ var ErCore = (function () {
     if (!Array.isArray(c.form) || (c.form.length && Array.isArray(c.form[0]))) c.form = defaultForm();
     if (c.lists && c.lists.L) c.lists.L.items.forEach(function (x) { if (x.e == null) x.e = 1; });
     if (c.lists && !c.lists.MD) c.lists.MD = { title: 'ยาฉุกเฉิน Resuscitation', role: 'M2', exp: true, items: defaultM2Drugs() };
+    if (c.lists) { var LB = { L: ['ครบ', 'ไม่ครบ'], MD: ['ครบ', 'ไม่ครบ'], M1: ['พร้อม', 'ไม่พร้อม'], M2: ['พร้อม', 'ไม่พร้อม'] };
+      Object.keys(LB).forEach(function (k) { var l = c.lists[k]; if (l && !l.yes) l.yes = LB[k][0]; if (l && !l.no) l.no = LB[k][1]; }); }
+    if (!Array.isArray(c.expDays)) c.expDays = [1, 15];
     var FIX = { 'Ticagrelor 75 mg/tab': 'Ticagrelor 90 mg', 'Nitroglycerin 50 mg/ml': 'Nitroglycerin 50 mg/10 ml', 'Phenytoin 250 mg/ml': 'Phenytoin 250 mg/5 ml', 'Naloxone 400 mg/1 ml': 'Naloxone 0.4 mg/ml' }; // strengths confirmed by the ward
     if (c.lists && c.lists.MD) c.lists.MD.items.forEach(function (x) { if (FIX[x.n]) x.n = FIX[x.n]; });
     (c.narc || []).forEach(function (x) { if (x.e == null) x.e = 1; });
@@ -115,15 +118,16 @@ var ErCore = (function () {
   function defaultConfig() {
     return {
       lists: {
-        L: { title: 'ยาตู้เย็น / ยาฉุกเฉิน', role: 'Leader', exp: true, items: [lit('RI', 2), lit('ยาพ่น Ventolin', 1), lit('ยาพ่น Berodual', 1), lit('Heparin', 1), lit('ยาชาหยอดตา', 5), lit('Methergin', 3), lit('Syntocinon', 5), lit('Succinylcholine', 1), lit('Propofol', 2), lit('Etomidate', 20)] },
-        M1: { title: 'อุปกรณ์ห้อง Negative', role: 'M1', exp: false, items: [it('Monitor Neg 1', 1, MON), it('Monitor Neg 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('กระเป๋าออกซิเจน', 2)] },
-        MD: { title: 'ยาฉุกเฉิน Resuscitation', role: 'M2', exp: true, items: defaultM2Drugs() },
-        M2: { title: 'อุปกรณ์ Resuscitation', role: 'M2', exp: false, items: [it('Monitor 1', 1, MON), it('Monitor 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('Auto Pulse', 1, ['แบตเตอรี่']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('นาฬิกา CPR', 1, ['แบตเตอรี่']), it('กระเป๋าออกซิเจน', 2), it('Tourniquet', 1), it('Syringe pump', 2, ['แบตเตอรี่']), it('Infusion pump', 9, ['แบตเตอรี่']), it('สาย End Tidal CO2', 1)] }
+        L: { title: 'ยาตู้เย็น / ยาฉุกเฉิน', role: 'Leader', exp: true, yes: 'ครบ', no: 'ไม่ครบ', items: [lit('RI', 2), lit('ยาพ่น Ventolin', 1), lit('ยาพ่น Berodual', 1), lit('Heparin', 1), lit('ยาชาหยอดตา', 5), lit('Methergin', 3), lit('Syntocinon', 5), lit('Succinylcholine', 1), lit('Propofol', 2), lit('Etomidate', 20)] },
+        M1: { title: 'อุปกรณ์ห้อง Negative', role: 'M1', exp: false, yes: 'พร้อม', no: 'ไม่พร้อม', items: [it('Monitor Neg 1', 1, MON), it('Monitor Neg 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('กระเป๋าออกซิเจน', 2)] },
+        MD: { title: 'ยาฉุกเฉิน Resuscitation', role: 'M2', exp: true, yes: 'ครบ', no: 'ไม่ครบ', items: defaultM2Drugs() },
+        M2: { title: 'อุปกรณ์ Resuscitation', role: 'M2', exp: false, yes: 'พร้อม', no: 'ไม่พร้อม', items: [it('Monitor 1', 1, MON), it('Monitor 2', 1, MON), it('เครื่อง Suction RS 1', 1), it('เครื่อง Suction RS 2', 1), it('Defibrillator', 1, ['แบตเตอรี่', 'กระดาษ EKG']), it('Auto Pulse', 1, ['แบตเตอรี่']), it('EKG', 1, ['แบตเตอรี่', 'กระดาษ EKG', 'เจล']), it('นาฬิกา CPR', 1, ['แบตเตอรี่']), it('กระเป๋าออกซิเจน', 2), it('Tourniquet', 1), it('Syringe pump', 2, ['แบตเตอรี่']), it('Infusion pump', 9, ['แบตเตอรี่']), it('สาย End Tidal CO2', 1)] }
       },
       narc: [{ n: 'Morphine 10 mg', t: 5, ys: 1, e: 1 }, { n: 'Pethidine 50 mg', t: 5, ys: 1, e: 1 }, { n: 'Fentanyl 100 mcg', t: 2, ys: 1, e: 1 }, { n: 'Ketamine 50 mg', t: 1, e: 1 }, { n: 'Midazolam 5 mg', t: 4, e: 1 }, { n: 'rt-PA', t: 2, e: 1 }, { n: 'TNK', t: 1, e: 1 }],
       kpi: [['ผู้ป่วยวิกฤต (ESI 1) ได้รับการดูแลภายใน 4 นาที', 'f'], ['ผู้ป่วย Refer ได้รับการดูแลต่อเนื่องเมื่อถึง รพ.ปลายทาง', 'f'], ['EKG ภายใน 10 นาที ในผู้ป่วยเจ็บหน้าอก', 'f'], ['CT ภายใน 25 นาที ในผู้ป่วย Stroke', 'f'], ['CT ในผู้ป่วย Head injury GCS < 14', 'f'], ['CPR แล้ว ROSC', 'f'], ['ระบุตัวผู้ป่วยผิด', 'c'], ['ให้การรักษาผิดคน', 'c'], ['บาดเจ็บระหว่างส่งต่อ', 'c'], ['ภาวะแทรกซ้อนที่ป้องกันได้', 'c'], ['ความคลาดเคลื่อนทางยา', 'c'], ['ความคลาดเคลื่อนการให้เลือด', 'c'], ['เสียชีวิตที่ป้องกันได้', 'c'], ['กลับมารักษาซ้ำใน 48 ชม.', 'c'], ['ร้องเรียนพฤติกรรมบริการ / ละเมิดสิทธิ', 'c'], ['Over triage', 'c'], ['Under triage', 'c']],
       form: defaultForm(),
       temp: { min: 2, max: 8 },
+      expDays: [1, 15], // days of the month when every Exp date must be re-entered
       weights: [3.2, 2.5, 1, 0.5, 0.25],
       hrs: 7,
       defaultNurses: 5
@@ -138,6 +142,7 @@ var ErCore = (function () {
     CHECK_LISTS.forEach(function (k) {
       var l = c.lists && c.lists[k]; if (!l) return;
       out.lists[k].title = str(l.title, 80) || out.lists[k].title;
+      out.lists[k].yes = str(l.yes, 20) || out.lists[k].yes; out.lists[k].no = str(l.no, 20) || out.lists[k].no;
       if (!Array.isArray(l.items)) throw err('bad_config', 'รายการ ' + k + ' ไม่ถูกต้อง');
       out.lists[k].items = l.items.filter(function (x) { return x && str(x.n, 80); }).map(function (x) {
         var o = { n: str(x.n, 80), q: num(x.q, 0, 999), sub: (Array.isArray(x.sub) ? x.sub : []).map(function (s) { return str(s, 60); }).filter(Boolean) };
@@ -152,6 +157,7 @@ var ErCore = (function () {
     if (Array.isArray(c.weights) && c.weights.length === 5) out.weights = c.weights.map(function (w) { return Math.round(num(w, 0, 24) * 100) / 100; });
     if (c.hrs != null) out.hrs = Math.max(1, num(c.hrs, 1, 12));
     if (c.defaultNurses != null) out.defaultNurses = Math.max(1, num(c.defaultNurses, 1, 50));
+    if (Array.isArray(c.expDays)) out.expDays = c.expDays.map(function (v) { return Math.round(num(v, 1, 31)); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
     if (c.temp) out.temp = { min: num(c.temp.min, -30, 30), max: num(c.temp.max, -30, 30) };
     return out;
   }

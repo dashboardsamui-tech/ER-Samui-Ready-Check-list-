@@ -248,4 +248,13 @@ test('report: latest record per shift and type within the range', () => {
   assert.strictEqual(e.length, 1); assert.deepStrictEqual(e[0].p.esi, [2, 0, 0, 0, 0]); assert.strictEqual(r.from, '2026-12-01');
   assert.ok(r.staff.length >= 3);
 });
+test('Exp re-check days and button labels are admin-editable', () => {
+  const s = seeded(); const c0 = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
+  assert.deepStrictEqual(c0.expDays, [1, 15]); assert.strictEqual(c0.lists.L.yes, 'ครบ'); assert.strictEqual(c0.lists.M1.no, 'ไม่พร้อม');
+  const c = JSON.parse(JSON.stringify(c0)); c.expDays = [15, 1, 1, 40, 'x']; c.lists.MD.yes = ' มี '; c.lists.MD.no = '';
+  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c }).config;
+  assert.deepStrictEqual(r.expDays, [1, 15, 31]); assert.strictEqual(r.lists.MD.yes, 'มี'); assert.strictEqual(r.lists.MD.no, 'ไม่ครบ');
+  const old = C.defaultConfig(); delete old.expDays; delete old.lists.L.yes; s.setProp('config', JSON.stringify(old));
+  const up = C.handle(s, MORNING, 'admin@gmail.com', 'me').config; assert.deepStrictEqual(up.expDays, [1, 15]); assert.strictEqual(up.lists.L.yes, 'ครบ');
+});
 console.log(`\n${pass} passed`);

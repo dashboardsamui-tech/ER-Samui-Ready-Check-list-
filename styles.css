@@ -138,3 +138,6 @@ svg.tc .ln{fill:none;stroke:var(--c1);stroke-width:2;stroke-linejoin:round;strok
   .ht tr:not(.hr){display:block}.ht tr:not(.hr) td{display:block}
 }
 .grph{margin:14px 0 2px;font-size:14px;color:var(--pri);border-bottom:2px solid var(--pribg);padding-bottom:4px;grid-column:1/-1}
+.expday{border-color:var(--warn);background:var(--warnbg)}.expday b{color:var(--warn)}
+.exp.need input{border-color:var(--warn);border-width:2px}.exp{flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
