@@ -59,7 +59,7 @@ function route(req) {
   var auth = verifySession(req.session);         // {e: signed-in Gmail, as: person picked on a shared ward account}
   email = auth.as || auth.e;
   var ctx = { now: now, via: auth.as ? auth.e : null };
-  var writes = { register: 1, claim: 1, submit: 1, setUser: 1, addUser: 1, deleteUser: 1, saveConfig: 1, actAs: 1 };
+  var writes = { users: 1, register: 1, claim: 1, submit: 1, setUser: 1, addUser: 1, deleteUser: 1, saveConfig: 1, actAs: 1 };
   var lock = null;
   if (writes[action]) { lock = LockService.getScriptLock(); lock.waitLock(20000); }
   try {

@@ -16,9 +16,11 @@ var ErCore = (function () {
   // Rights a user can hold (several at once). shared = a ward computer account: whoever uses it picks their own name.
   var RIGHTS = ['staff', 'head', 'quality', 'admin', 'shared']; // built-in ids; Admin can add more in config.rightDefs
   var CAPS = ['check', 'report', 'admin']; // what a right allows: do checklists, see reports, manage the system
-  function defaultRightDefs() { return [{ id: 'staff', n: 'เจ้าหน้าที่', can: ['check'] }, { id: 'head', n: 'หัวหน้างาน', can: ['report'] }, { id: 'quality', n: 'งานคุณภาพ', can: ['report'] }, { id: 'admin', n: 'Admin', can: ['admin'] }]; }
+  function defaultRightDefs() { return [{ id: 'staff', n: 'เจ้าหน้าที่', can: ['check'] }, { id: 'head', n: 'หัวหน้างาน', can: ['report'] }, { id: 'quality', n: 'งานคุณภาพ', can: ['report'], home: 'report' }, { id: 'admin', n: 'Admin', can: ['admin'] }]; }
   var DEFS = null; // right definitions of the current request (set in handle)
-  var DEFAULT_POS = ['พยาบาลวิชาชีพ', 'พยาบาลเทคนิค', 'Paramedic', 'AEMT', 'ผู้ช่วยเหลือคนไข้'];
+  var DEFAULT_POS = ['แพทย์', 'พยาบาล', 'เจ้าหน้าที่เก็บข้อมูล'];
+  var OLD_POS = ['พยาบาลวิชาชีพ', 'พยาบาลเทคนิค', 'Paramedic', 'AEMT', 'ผู้ช่วยเหลือคนไข้'];
+  var POS_MAP = { 'พยาบาลวิชาชีพ': 'พยาบาล', 'พยาบาลเทคนิค': 'พยาบาล' }; // positions from the earlier list that map to the new one
   var SHARED_OK = { me: 1, pickList: 1, actAs: 1 };
   var T = { USERS: 'Users', ASSIGN: 'Assign', RECORDS: 'Records', AUDIT: 'Audit', CONFIG: 'Config' };
   var HEADERS = {
@@ -128,8 +130,9 @@ var ErCore = (function () {
     if (c.lists) { var LB = { L: ['ครบ', 'ไม่ครบ'], MD: ['ครบ', 'ไม่ครบ'], M1: ['พร้อม', 'ไม่พร้อม'], M2: ['พร้อม', 'ไม่พร้อม'] };
       Object.keys(LB).forEach(function (k) { var l = c.lists[k]; if (l && !l.yes) l.yes = LB[k][0]; if (l && !l.no) l.no = LB[k][1]; }); }
     if (!Array.isArray(c.expDays)) c.expDays = [1, 15];
-    if (!Array.isArray(c.positions)) c.positions = DEFAULT_POS.slice();
+    if (!Array.isArray(c.positions) || c.positions.join('|') === OLD_POS.join('|')) c.positions = DEFAULT_POS.slice();
     if (!Array.isArray(c.rightDefs)) c.rightDefs = defaultRightDefs();
+    c.rightDefs.forEach(function (x) { if (x && x.home == null) x.home = x.id === 'quality' ? 'report' : ''; }); // งานคุณภาพ opens the reports page first
     var FIX = { 'Ticagrelor 75 mg/tab': 'Ticagrelor 90 mg', 'Nitroglycerin 50 mg/ml': 'Nitroglycerin 50 mg/10 ml', 'Phenytoin 250 mg/ml': 'Phenytoin 250 mg/5 ml', 'Naloxone 400 mg/1 ml': 'Naloxone 0.4 mg/ml' }; // strengths confirmed by the ward
     if (c.lists && c.lists.MD) c.lists.MD.items.forEach(function (x) { if (FIX[x.n]) x.n = FIX[x.n]; });
     (c.narc || []).forEach(function (x) { if (x.e == null) x.e = 1; });
@@ -202,7 +205,7 @@ var ErCore = (function () {
     if (c.temp) out.temp = { min: num(c.temp.min, -30, 30), max: num(c.temp.max, -30, 30) };
     if (Array.isArray(c.rightDefs)) {
       var seen = {}, rd = c.rightDefs.filter(function (x) { return x && /^[a-z][a-z0-9_]{0,23}$/.test(x.id) && x.id !== 'shared' && str(x.n, 30) && !seen[x.id] && (seen[x.id] = 1); })
-        .map(function (x) { return { id: x.id, n: str(x.n, 30), can: CAPS.filter(function (k) { return (x.can || []).indexOf(k) >= 0; }) }; });
+        .map(function (x) { return { id: x.id, n: str(x.n, 30), can: CAPS.filter(function (k) { return (x.can || []).indexOf(k) >= 0; }), home: x.home === 'report' ? 'report' : '' }; });
       var ad = rd.filter(function (x) { return x.id === 'admin'; })[0]; // the Admin right can be renamed but never removed or weakened
       if (!ad) rd.push({ id: 'admin', n: 'Admin', can: ['admin'] }); else if (ad.can.indexOf('admin') < 0) ad.can.push('admin');
       out.rightDefs = rd;
@@ -260,12 +263,12 @@ var ErCore = (function () {
   function rightsStr(a) { return ['~'].concat(a.filter(function (x) { return x !== '~'; })).join(','); }
   function capsOf(rt) {
     var defs = DEFS || defaultRightDefs(), c = {};
-    defs.forEach(function (d) { if (rt.indexOf(d.id) >= 0) d.can.forEach(function (k) { c[k] = 1; }); });
+    defs.forEach(function (d) { if (rt.indexOf(d.id) >= 0) { d.can.forEach(function (k) { c[k] = 1; }); if (d.home === 'report') c.home = 'report'; } });
     return c;
   }
   function userObj(r) {
     var rt = parseRights(r[4]), shared = rt[0] === 'shared', c = shared ? {} : capsOf(rt);
-    return { email: r[0], name: r[1], nick: r[2], pos: r[3], rights: rt, perm: c.admin ? PERM.ADMIN : c.report ? PERM.HEAD : PERM.STAFF, check: !!c.check, shared: shared, status: r[5] };
+    return { email: r[0], name: r[1], nick: r[2], pos: r[3], rights: rt, perm: c.admin ? PERM.ADMIN : c.report ? PERM.HEAD : PERM.STAFF, check: !!c.check, home: c.home === 'report' && (c.report || c.admin) ? 'report' : '', shared: shared, status: r[5] };
   }
   function displayName(u) { return u.nick ? u.name + ' (' + u.nick + ')' : u.name; }
   function getConfig(store) { return { config: upgrade(parse(store.getProp('config'), null)) || defaultConfig(), version: +store.getProp('version') || 1 }; }
@@ -280,7 +283,7 @@ var ErCore = (function () {
     adminEmail = String(adminEmail || '').toLowerCase().trim();
     if (!adminEmail) return true;
     var f = findUser(store, adminEmail);
-    if (!f) store.append(T.USERS, [adminEmail, 'ผู้ดูแลระบบ', '', 'พยาบาลวิชาชีพ', 'admin', 'active', ctx.now.toISOString()]);
+    if (!f) store.append(T.USERS, [adminEmail, 'ผู้ดูแลระบบ', '', '', 'admin', 'active', ctx.now.toISOString()]);
     else { var r = f.row.slice(), rt = parseRights(r[4]).filter(function (x) { return x !== 'shared'; }); if (rt.indexOf('admin') < 0) rt.push('admin'); r[4] = rightsStr(rt); r[5] = 'active'; store.setRow(T.USERS, f.i, r); } // run setup() again to promote an account that registered first
     return true;
   }
@@ -305,7 +308,6 @@ var ErCore = (function () {
       case 'me': {
         var res = { email: email, user: u, now: ctx.now.getTime(), current: currentShift(ctx.now), open: openShifts(ctx.now) };
         if (ctx.via) res.via = ctx.via;
-        res.positions = (getConfig(store).config.positions || DEFAULT_POS).slice(); // for the sign-up form
         if (u && u.status === 'active' && !(u.shared && !ctx.via)) { var c = getConfig(store); res.config = c.config; res.version = c.version; res.team = teamOf(store, res.current.date, res.current.shift); }
         return res;
       }
@@ -328,7 +330,7 @@ var ErCore = (function () {
       case 'register': {
         if (u) throw err('exists', 'อีเมลนี้สมัครไว้แล้ว');
         var name = str(d.name, 80); if (!name) throw err('bad_input', 'กรุณากรอกชื่อ-นามสกุล');
-        store.append(T.USERS, [email, name, str(d.nick, 30), str(d.pos, 40), '', 'pending', ctx.now.toISOString()]);
+        store.append(T.USERS, [email, name, str(d.nick, 30), '', '', 'pending', ctx.now.toISOString()]);
         return { status: 'pending' };
       }
       case 'config': { requireActive(u); return getConfig(store); }
@@ -402,7 +404,12 @@ var ErCore = (function () {
         var staff = store.rows(T.USERS).map(userObj).filter(function (x) { return x.status === 'active' && !x.shared; }).map(function (x) { return { name: x.name, nick: x.nick, pos: x.pos, rights: x.rights }; });
         return { from: from2, to: to2, records: Object.keys(latest2).sort().map(function (k) { return latest2[k]; }), assign: assign2, staff: staff };
       }
-      case 'users': { requirePerm(u, PERM.ADMIN); return { users: store.rows(T.USERS).map(userObj) }; }
+      case 'users': {
+        requirePerm(u, PERM.ADMIN);
+        var plist = getConfig(store).config.positions || [];
+        store.rows(T.USERS).forEach(function (r, i) { var np = POS_MAP[r[3]]; if (np && plist.indexOf(r[3]) < 0 && plist.indexOf(np) >= 0) { var rr = r.slice(); rr[3] = np; store.setRow(T.USERS, i, rr); } }); // move users to the new position names
+        return { users: store.rows(T.USERS).map(userObj) };
+      }
       case 'setUser': {
         requirePerm(u, PERM.ADMIN);
         var t = findUser(store, String(d.email || '').toLowerCase()); if (!t) throw err('not_found');
@@ -423,7 +430,7 @@ var ErCore = (function () {
         var em = String(d.email || '').toLowerCase().trim(), nm = str(d.name, 80);
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em) || !nm) throw err('bad_input', 'กรอกอีเมลและชื่อให้ถูกต้อง');
         if (findUser(store, em)) throw err('exists', 'มีผู้ใช้นี้แล้ว');
-        store.append(T.USERS, [em, nm, str(d.nick, 30), str(d.pos, 40) || 'พยาบาลวิชาชีพ', rightsStr(Array.isArray(d.rights) ? knownRights(parseRights('~,' + d.rights.join(','))) : parseRights(num(d.perm || 0, 0, 2))), 'active', ctx.now.toISOString()]);
+        store.append(T.USERS, [em, nm, str(d.nick, 30), str(d.pos, 40), rightsStr(Array.isArray(d.rights) ? knownRights(parseRights('~,' + d.rights.join(','))) : parseRights(num(d.perm || 0, 0, 2))), 'active', ctx.now.toISOString()]);
         audit(store, ctx, u, 'add_user', nm + ' <' + em + '>');
         return { ok: true };
       }

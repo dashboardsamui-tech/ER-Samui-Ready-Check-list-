@@ -27,12 +27,12 @@ var ErApi = (function () {
       var ctx = { now: new Date() };
       ErCore.setup(store, ctx, 'admin.demo@gmail.com');
       var U = ErCore.TABLES.USERS, iso = ctx.now.toISOString();
-      store.setRow(U, 0, ['admin.demo@gmail.com', 'กมลวรรณ ศรีสมุย', 'แนน', 'พยาบาลวิชาชีพ', 2, 'active', iso]);
-      store.append(U, ['head.demo@gmail.com', 'สุดารัตน์ แก้วใส', 'สุ', 'พยาบาลวิชาชีพ', 1, 'active', iso]);
-      store.append(U, ['staff.demo@gmail.com', 'วิภาวี ทะเลงาม', 'วิ', 'พยาบาลวิชาชีพ', 0, 'active', iso]);
-      store.append(U, ['koi.demo@gmail.com', 'ก้อย ศรีทอง', 'ก้อย', 'พยาบาลเทคนิค', 0, 'active', iso]);
-      store.append(U, ['fai.demo@gmail.com', 'ธนพร ใจดี', 'ฝ้าย', 'พยาบาลวิชาชีพ', 0, 'pending', iso]);
-      store.append(U, ['quality.demo@gmail.com', 'พิมพ์ชนก รักษ์ดี', 'พิมพ์', 'พยาบาลวิชาชีพ', 'quality', 'active', iso]);
+      store.setRow(U, 0, ['admin.demo@gmail.com', 'กมลวรรณ ศรีสมุย', 'แนน', 'พยาบาล', 2, 'active', iso]);
+      store.append(U, ['head.demo@gmail.com', 'สุดารัตน์ แก้วใส', 'สุ', 'พยาบาล', 1, 'active', iso]);
+      store.append(U, ['staff.demo@gmail.com', 'วิภาวี ทะเลงาม', 'วิ', 'พยาบาล', 0, 'active', iso]);
+      store.append(U, ['koi.demo@gmail.com', 'ก้อย ศรีทอง', 'ก้อย', 'พยาบาล', 0, 'active', iso]);
+      store.append(U, ['fai.demo@gmail.com', 'ธนพร ใจดี', 'ฝ้าย', 'พยาบาล', 0, 'pending', iso]);
+      store.append(U, ['quality.demo@gmail.com', 'พิมพ์ชนก รักษ์ดี', 'พิมพ์', 'พยาบาล', 'quality', 'active', iso]);
       store.append(U, ['er.shared.demo@gmail.com', 'คอมพิวเตอร์กลาง ER', '', '', 'shared', 'active', iso]);
       // a teammate already holds M2 in the current shift, and 14 past days of triage counts for the dashboard
       var cur = ErCore.currentShift(ctx.now);

@@ -14,7 +14,7 @@
   function rightName(id) { if (id === 'shared') return 'บัญชีกลาง'; var d = rightDefs().filter(function (x) { return x.id === id; })[0]; return d ? d.n : ''; }
   var CAP_N = { check: 'เช็คของตามหน้าที่', report: 'ดูหน้ารายงาน', admin: 'จัดการระบบ (Admin)' };
   function canCheck() { return !!(st.me && st.me.user && st.me.user.check !== false); }
-  var POS0 = ['พยาบาลวิชาชีพ', 'พยาบาลเทคนิค', 'Paramedic', 'AEMT', 'ผู้ช่วยเหลือคนไข้'];
+  var POS0 = ['แพทย์', 'พยาบาล', 'เจ้าหน้าที่เก็บข้อมูล'];
   function posList() { return (st.cfg && st.cfg.positions) || (st.me && st.me.positions) || POS0; }
   var ESI_N = ['ESI 1 ช่วยชีวิตทันที', 'ESI 2 เร่งด่วนมาก', 'ESI 3 เร่งด่วน', 'ESI 4 ไม่เร่งด่วน', 'ESI 5 ทั่วไป'];
 
@@ -68,6 +68,7 @@
     st.cfg = me.config; st.version = me.version;
     if (st.work && !st.work.adm && st.work.end > Date.now()) return enterWork(st.work);
     st.work = null; LS.del('work');
+    if (me.user.home === 'report' && perm() >= 1) { st.scr = 'report'; st.rep.tab = st.rep.tab || 0; loadReport(); return render(); } // e.g. งานคุณภาพ: reports first
     if (!canCheck() && perm() >= 2) { st.scr = 'admin'; loadAdminTab(); return render(); } // no staff right: straight to their own page
     if (!canCheck() && perm() >= 1) { st.scr = 'report'; st.rep.tab = st.rep.tab || 0; loadReport(); return render(); }
     st.scr = 'assign'; render();
@@ -353,7 +354,7 @@
       if (ty === 'it') extra = '<div class="ef"><label>จำนวน</label>' + stepper('data-q', i, x.q) + '</div><div class="ef"><label>ช่อง Exp</label>' + stepper('data-ex', i, +x.e || 0) + '</div><div class="ef grow"><label>อุปกรณ์ย่อย (คั่นด้วย ,)</label><input class="i" data-sub="' + i + '" value="' + esc(x.sub.join(', ')) + '"></div><div class="ef grow"><label>กลุ่ม (หัวข้อ)</label><input class="i" data-grp="' + i + '" value="' + esc(x.g || '') + '" placeholder="ไม่มีกลุ่ม"></div>';
       if (ty === 'narc') extra = '<div class="ef"><label>Total</label>' + stepper('data-q', i, x.t) + '</div><div class="ef"><label>ช่อง Exp</label>' + stepper('data-ex', i, x.e == null ? 1 : +x.e) + '</div><label class="tg"><input type="checkbox" data-ys="' + i + '" ' + (x.ys ? 'checked' : '') + '> นับซาก + ใบ ยส.</label>';
       if (ty === 'rights') { var rc = (A.users || []).filter(function (u) { return (u.rights || []).indexOf(x.id) >= 0; }).length;
-        extra = '<div class="chips">' + C.CAPS.map(function (cp) { var on = (x.can || []).indexOf(cp) >= 0, lock = x.id === 'admin' && cp === 'admin'; return '<button class="chip ' + (on ? 'on' : '') + '" data-rcap="' + i + '" data-v="' + cp + '" ' + (lock ? 'disabled' : '') + ' aria-pressed="' + on + '">' + (on ? '✓ ' : '') + CAP_N[cp] + '</button>'; }).join('') + '</div><span class="tag">' + (A.users ? 'มีผู้ใช้ ' + rc + ' คน' : '') + (x.id === 'admin' ? ' · สิทธิ์ Admin ลบไม่ได้' : '') + '</span>'; }
+        extra = '<div class="chips">' + C.CAPS.map(function (cp) { var on = (x.can || []).indexOf(cp) >= 0, lock = x.id === 'admin' && cp === 'admin'; return '<button class="chip ' + (on ? 'on' : '') + '" data-rcap="' + i + '" data-v="' + cp + '" ' + (lock ? 'disabled' : '') + ' aria-pressed="' + on + '">' + (on ? '✓ ' : '') + CAP_N[cp] + '</button>'; }).join('') + '<button class="chip ' + (x.home === 'report' ? 'on' : '') + '" data-rhome="' + i + '" aria-pressed="' + (x.home === 'report') + '">' + (x.home === 'report' ? '✓ ' : '') + 'Login แล้วเข้าหน้ารายงานก่อน</button></div><span class="tag">' + (A.users ? 'มีผู้ใช้ ' + rc + ' คน' : '') + (x.id === 'admin' ? ' · สิทธิ์ Admin ลบไม่ได้' : '') + '</span>'; }
       if (ty === 'pos') { var cnt = (A.users || []).filter(function (u) { return u.pos === (x.o || x.n); }).length; extra = '<span class="tag">' + (x.o && x.o !== x.n ? 'เปลี่ยนชื่อจาก "' + esc(x.o) + '" · ' : '') + (A.users ? 'มีผู้ใช้ ' + cnt + ' คน' : '') + '</span>'; }
       if (ty === 'kpi') extra = '<div class="seg"><button class="' + (x[1] === 'f' ? 'on' : '') + '" data-kt="' + i + '" data-v="f">ทำได้/ทั้งหมด</button><button class="' + (x[1] === 'c' ? 'on' : '') + '" data-kt="' + i + '" data-v="c">นับครั้ง</button></div>';
       return '<div class="erow"><div class="etop"><span class="num">' + (i + 1) + '</span><input class="i" data-nm="' + i + '" value="' + esc(nm) + '" aria-label="ชื่อรายการ"><div class="mv"><button data-mv="' + i + '" data-d="-1" ' + (i ? '' : 'disabled') + ' aria-label="เลื่อนขึ้น">↑</button><button data-mv="' + i + '" data-d="1" ' + (i < arr.length - 1 ? '' : 'disabled') + ' aria-label="เลื่อนลง">↓</button><button class="dl" data-rm="' + i + '" aria-label="ลบ">✕</button></div></div><div class="eext">' + extra + '</div></div>';
@@ -567,7 +568,7 @@
       (R.custom ? '<div class="rng"><label>จาก <input class="i" type="date" id="rf" value="' + esc(R.from || '') + '"></label><label>ถึง <input class="i" type="date" id="rt" value="' + esc(R.to || '') + '"></label><button class="btn sm" data-act="rgo">แสดง</button></div>' : '') +
       '<details class="xpd" ' + (R.xpo ? 'open' : '') + '><summary>ส่งออกไฟล์ Excel (CSV) / พิมพ์ PDF</summary><div class="xp"><button class="btn sm ghost" data-xp="shift">สรุปรายเวร</button><button class="btn sm ghost" data-xp="hist">ประวัติการตรวจ</button><button class="btn sm ghost" data-xp="nr">รายการไม่พร้อม</button><button class="btn sm ghost" data-xp="staff">เจ้าหน้าที่</button><button class="btn sm ghost" data-act="print">พิมพ์ / PDF</button></div></details></div>';
     var body = !A ? '<div class="card full"><span class="spin"></span> กำลังรวบรวมข้อมูล…</div>' : [repOverview, repHistory, repItems, repPatients, repStaff][R.tab](A);
-    return topbar('รายงานและสถิติ', A ? thDate(R.from) + ' – ' + thDate(R.to) : 'หัวหน้างาน · งานคุณภาพ · Admin', '<button class="btn sm ghost tb" data-act="toassign">‹ กลับ</button>') + chrome() +
+    return topbar('รายงานและสถิติ', A ? thDate(R.from) + ' – ' + thDate(R.to) : 'หัวหน้างาน · งานคุณภาพ · Admin', (canCheck() ? '<button class="btn sm ghost tb" data-act="toassign">' + (st.me.user.home === 'report' ? 'เช็คของ' : '‹ กลับ') + '</button> ' : '') + (perm() >= 2 ? '<button class="btn sm ghost tb" data-act="toadmin">Admin</button> ' : '') + (st.me.user.home === 'report' || !canCheck() ? '<button class="btn sm ghost tb" data-act="logout">ออก</button>' : '')) + chrome() +
       '<div class="tabs noprint">' + REP_T.map(function (t, i) { return '<button class="' + (i === R.tab ? 'on' : '') + '" data-rtab="' + i + '">' + t + '</button>'; }).join('') + '</div>' +
       '<div class="body cols">' + ctl + '<h2 class="ponly">' + REP_T[R.tab] + ' · ' + (A ? thDate(R.from) + ' – ' + thDate(R.to) : '') + '</h2>' + body + '</div>';
   }
@@ -626,8 +627,7 @@
       h = topbar('สมัครใช้งานครั้งแรก', 'กรอกครั้งเดียว ใช้ได้ตลอด') + chrome() + '<div class="body narrow"><div class="card"><label class="f">บัญชี Google</label><div class="ro">' + esc(st.me.email) + '</div>' +
         '<label class="f" for="rn">ชื่อ-นามสกุล *</label><input class="i" id="rn" data-rg="name" value="' + esc(r.name) + '" autocomplete="name">' +
         '<label class="f" for="rk">ชื่อเล่น (แสดงในทีมเวร)</label><input class="i" id="rk" data-rg="nick" value="' + esc(r.nick) + '">' +
-        '<label class="f">ตำแหน่ง *</label><div class="chips">' + posList().map(function (p, i) { return '<button class="chip ' + (r.pos === i ? 'on' : '') + '" data-rpos="' + i + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
-        '<p class="tag">ข้อมูลนี้ใช้ภายในงาน ER เท่านั้น หัวหน้างานจะตรวจสอบก่อนเปิดสิทธิ์</p></div><button class="btn ghost" data-act="logout">ใช้บัญชีอื่น</button></div><div class="foot"><button class="btn" data-act="register" ' + (st.busy ? 'disabled' : '') + '>ส่งคำขอใช้งาน</button></div>';
+        '<p class="tag">ข้อมูลนี้ใช้ภายในงาน ER เท่านั้น Admin จะกำหนดตำแหน่งและสิทธิ์ให้ก่อนเริ่มใช้งาน</p></div><button class="btn ghost" data-act="logout">ใช้บัญชีอื่น</button></div><div class="foot"><button class="btn" data-act="register" ' + (st.busy ? 'disabled' : '') + '>ส่งคำขอใช้งาน</button></div>';
     }
     else if (st.scr === 'pending') h = topbar('รออนุมัติ', esc(st.me.email)) + chrome() + '<div class="body narrow"><div class="card" style="text-align:center;padding:28px 16px"><h2>ส่งคำขอแล้ว</h2><p>เมื่อหัวหน้างานหรือ Admin อนุมัติแล้ว กด "ตรวจสอบอีกครั้ง"</p><button class="btn" data-act="recheck">ตรวจสอบอีกครั้ง</button><button class="btn ghost" data-act="logout" style="margin-top:8px">ออกจากระบบ</button></div></div>';
     else if (st.scr === 'assign') h = assignView();
@@ -710,8 +710,7 @@
     if (act === 'copylink') return copyLink();
     if (act === 'backassign') return backToAssign();
     if (act === 'logout') { sendDirty(); API.logout(); LS.del('me'); st.work = null; LS.del('work'); st.me = null; st.scr = 'login'; return render(); }
-    if (d.rpos) { st.reg.pos = +d.rpos; return render(); }
-    if (act === 'register') { if (!st.reg.name.trim()) return toast('กรุณากรอกชื่อ-นามสกุล'); st.busy = true; render(); return API.call('register', { name: st.reg.name, nick: st.reg.nick, pos: posList()[st.reg.pos] || posList()[0] }).then(function () { return API.call('me'); }).then(function (me) { afterMe(me); }, fail); }
+    if (act === 'register') { if (!st.reg.name.trim()) return toast('กรุณากรอกชื่อ-นามสกุล'); st.busy = true; render(); return API.call('register', { name: st.reg.name, nick: st.reg.nick }).then(function () { return API.call('me'); }).then(function (me) { afterMe(me); }, fail); }
     if (d.as) { st.busy = true; return API.call('actAs', { email: d.as }).then(function (me) { st.busy = false; LS.del('work'); st.work = null; afterMe(me); }, fail); }
     if (d.rtab) { st.rep.tab = +d.rtab; st.rep.open = null; return render(); }
     if (d.rd) { st.rep.days = +d.rd; st.rep.custom = 0; loadReport(); return render(); }
@@ -777,6 +776,7 @@
     if (act === 'adduser') { return API.call('addUser', { email: $('#nu-e').value, name: $('#nu-n').value }).then(function () { toast('เพิ่มแล้ว แจ้งให้เข้าระบบด้วยอีเมลนี้'); return reloadUsers(); }, fail); }
     if (d.edl) { A.edl = d.edl; A.fdel = 0; if ((d.edl === 'P' || d.edl === 'R') && !A.users) API.call('users').then(function (r) { A.users = r.users; render(); }, fail); return render(); }
     if (d.mv) { var ar = editArr(A.edl), i = +d.mv, j = i + +d.d, tmp = ar[i]; ar[i] = ar[j]; ar[j] = tmp; A.dirty = 1; render.keep = true; return render(); }
+    if (d.rhome != null) { var rh = editArr('R')[+d.rhome]; rh.home = rh.home === 'report' ? '' : 'report'; A.dirty = 1; render.keep = true; return render(); }
     if (d.rcap != null) { var rdx = editArr('R')[+d.rcap], ci = rdx.can.indexOf(d.v); if (ci >= 0) rdx.can.splice(ci, 1); else rdx.can.push(d.v); A.dirty = 1; render.keep = true; return render(); }
     if (d.rm && A.edl === 'R' && editArr('R')[+d.rm].id === 'admin') return toast('สิทธิ์ Admin ลบไม่ได้ เปลี่ยนชื่อได้');
     if (d.rm) { editArr(A.edl).splice(+d.rm, 1); A.dirty = 1; render.keep = true; return render(); }

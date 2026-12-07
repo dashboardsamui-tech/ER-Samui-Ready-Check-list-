@@ -274,14 +274,16 @@ test('M1/M2 equipment: grouped defaults and migration of saved lists', () => {
 });
 test('positions: admin edits list, renames follow users; many rights per user', () => {
   const s = withStaff();
-  assert.ok(C.handle(s, MORNING, 'new@gmail.com', 'me').positions.includes('Paramedic'));
-  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', pos: 'พยาบาลเทคนิค', rights: ['head', 'quality', 'admin'] });
+  assert.deepStrictEqual(C.defaultConfig().positions, ['แพทย์', 'พยาบาล', 'เจ้าหน้าที่เก็บข้อมูล']);
+  C.handle(s, MORNING, 'new@gmail.com', 'register', { name: 'N', pos: 'แพทย์' }); // position is not chosen at sign-up
+  assert.strictEqual(C.handle(s, MORNING, 'admin@gmail.com', 'users').users.find(u => u.email === 'new@gmail.com').pos, '');
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', pos: 'เจ้าหน้าที่เก็บข้อมูล', rights: ['head', 'quality', 'admin'] });
   let a = C.handle(s, MORNING, 'admin@gmail.com', 'users').users.find(u => u.email === 'a@gmail.com');
-  assert.strictEqual(a.pos, 'พยาบาลเทคนิค'); assert.deepStrictEqual(a.rights, ['head', 'quality', 'admin']);
+  assert.strictEqual(a.pos, 'เจ้าหน้าที่เก็บข้อมูล'); assert.deepStrictEqual(a.rights, ['head', 'quality', 'admin']);
   const c = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
-  c.positions = ['พยาบาลวิชาชีพ', 'พยาบาล PN', 'พยาบาล PN', ' ', 'EMT'];
-  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c, renamePos: { 'พยาบาลเทคนิค': 'พยาบาล PN' } });
-  assert.deepStrictEqual(r.config.positions, ['พยาบาลวิชาชีพ', 'พยาบาล PN', 'EMT']);
+  c.positions = ['แพทย์', 'พยาบาล PN', 'พยาบาล PN', ' ', 'EMT'];
+  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c, renamePos: { 'เจ้าหน้าที่เก็บข้อมูล': 'พยาบาล PN' } });
+  assert.deepStrictEqual(r.config.positions, ['แพทย์', 'พยาบาล PN', 'EMT']);
   a = C.handle(s, MORNING, 'admin@gmail.com', 'users').users.find(u => u.email === 'a@gmail.com');
   assert.strictEqual(a.pos, 'พยาบาล PN');
   throwsCode(() => C.handle(s, MORNING, 'b@gmail.com', 'setUser', { email: 'a@gmail.com', pos: 'x' }), 'forbidden');
@@ -300,5 +302,18 @@ test('rights are assigned by Admin: no automatic staff, custom rights with chose
   C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', rights: ['r1'] });
   const a = C.handle(s, MORNING, 'a@gmail.com', 'me').user; assert.strictEqual(a.check, true); assert.strictEqual(a.perm, 1);
   C.handle(s, MORNING, 'a@gmail.com', 'claim', { date: '2026-12-06', shift: 'D', role: 'M1' });
+});
+test('old position names move to the new list; งานคุณภาพ opens reports first', () => {
+  const s = withStaff();
+  C.handle(s, MORNING, 'admin@gmail.com', 'setUser', { email: 'a@gmail.com', pos: 'พยาบาลวิชาชีพ', rights: ['staff', 'quality'] });
+  const old = C.defaultConfig(); old.positions = ['พยาบาลวิชาชีพ', 'พยาบาลเทคนิค', 'Paramedic', 'AEMT', 'ผู้ช่วยเหลือคนไข้']; old.rightDefs.forEach(x => delete x.home);
+  s.setProp('config', JSON.stringify(old));
+  assert.deepStrictEqual(C.handle(s, MORNING, 'admin@gmail.com', 'me').config.positions, ['แพทย์', 'พยาบาล', 'เจ้าหน้าที่เก็บข้อมูล']);
+  assert.strictEqual(C.handle(s, MORNING, 'admin@gmail.com', 'users').users.find(u => u.email === 'a@gmail.com').pos, 'พยาบาล');
+  assert.strictEqual(C.handle(s, MORNING, 'a@gmail.com', 'me').user.home, 'report');
+  assert.strictEqual(C.handle(s, MORNING, 'b@gmail.com', 'me').user.home, '');
+  const c = C.handle(s, MORNING, 'admin@gmail.com', 'me').config; c.rightDefs.find(x => x.id === 'quality').home = '';
+  C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c });
+  assert.strictEqual(C.handle(s, MORNING, 'a@gmail.com', 'me').user.home, ''); // Admin turned it off and it stays off
 });
 console.log(`\n${pass} passed`);
