@@ -197,7 +197,7 @@ var ErCore = (function () {
     });
     if (Array.isArray(c.narc)) out.narc = c.narc.filter(function (x) { return x && str(x.n, 80); }).map(function (x) { var o = { n: str(x.n, 80), t: num(x.t, 0, 999) }; if (x.ys) o.ys = 1; o.e = Math.round(num(x.e, 0, 10)); return o; });
     if (Array.isArray(c.form)) out.form = cleanForm(c.form);
-    if (Array.isArray(c.kpi)) out.kpi = c.kpi.filter(function (x) { return x && str(x[0], 120); }).map(function (x) { return [str(x[0], 120), x[1] === 'f' ? 'f' : 'c']; });
+    if (Array.isArray(c.kpi)) out.kpi = c.kpi.filter(function (x) { return x && str(x[0], 120); }).map(function (x) { var o = [str(x[0], 120), x[1] === 'f' ? 'f' : 'c']; if (x[2] !== '' && x[2] != null && isFinite(+x[2])) o.push(+x[2]); return o; }); // [name, kind, target]
     if (Array.isArray(c.weights) && c.weights.length === 5) out.weights = c.weights.map(function (w) { return Math.round(num(w, 0, 24) * 100) / 100; });
     if (c.hrs != null) out.hrs = Math.max(1, num(c.hrs, 1, 12));
     if (c.defaultNurses != null) out.defaultNurses = Math.max(1, num(c.defaultNurses, 1, 50));
@@ -394,11 +394,16 @@ var ErCore = (function () {
         var to2 = /^\d{4}-\d{2}-\d{2}$/.test(d.to) ? d.to : currentShift(ctx.now).date;
         var from2 = /^\d{4}-\d{2}-\d{2}$/.test(d.from) ? d.from : ymd(new Date(Date.parse(to2 + 'T00:00:00Z') - 13 * 86400000));
         if (from2 > to2) { var sw = from2; from2 = to2; to2 = sw; }
-        if ((Date.parse(to2) - Date.parse(from2)) / 86400000 > 92) from2 = ymd(new Date(Date.parse(to2 + 'T00:00:00Z') - 92 * 86400000));
+        if ((Date.parse(to2) - Date.parse(from2)) / 86400000 > 366) from2 = ymd(new Date(Date.parse(to2 + 'T00:00:00Z') - 366 * 86400000)); // up to one year
         var latest2 = {};
         store.rows(T.RECORDS).forEach(function (r) {
           if (r[1] < from2 || r[1] > to2) return;
           latest2[r[1] + '|' + r[2] + '|' + r[4]] = { ts: r[0], date: r[1], shift: r[2], role: r[3], type: r[4], name: r[6], byAdmin: +r[7] === 1, p: parse(r[8], {}) };
+        });
+        if ((Date.parse(to2) - Date.parse(from2)) / 86400000 > 35) Object.keys(latest2).forEach(function (k) { // long ranges: keep only what the report needs
+          var p = latest2[k].p; if (!p.chk) return; var c = {}, nt = {}, yc = 0;
+          Object.keys(p.chk).forEach(function (x) { if (p.chk[x] === 'n') { c[x] = 'n'; if (p.note && p.note[x]) nt[x] = p.note[x]; } else if (p.chk[x] === 'y') yc++; });
+          p.chk = c; p.note = nt; p.yc = yc;
         });
         var assign2 = store.rows(T.ASSIGN).filter(function (r) { return r[0] >= from2 && r[0] <= to2; }).map(function (r) { return { date: r[0], shift: r[1], role: r[2], name: r[4] }; });
         var staff = store.rows(T.USERS).map(userObj).filter(function (x) { return x.status === 'active' && !x.shared; }).map(function (x) { return { name: x.name, nick: x.nick, pos: x.pos, rights: x.rights }; });

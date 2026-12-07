@@ -356,7 +356,7 @@
       if (ty === 'rights') { var rc = (A.users || []).filter(function (u) { return (u.rights || []).indexOf(x.id) >= 0; }).length;
         extra = '<div class="chips">' + C.CAPS.map(function (cp) { var on = (x.can || []).indexOf(cp) >= 0, lock = x.id === 'admin' && cp === 'admin'; return '<button class="chip ' + (on ? 'on' : '') + '" data-rcap="' + i + '" data-v="' + cp + '" ' + (lock ? 'disabled' : '') + ' aria-pressed="' + on + '">' + (on ? '✓ ' : '') + CAP_N[cp] + '</button>'; }).join('') + '<button class="chip ' + (x.home === 'report' ? 'on' : '') + '" data-rhome="' + i + '" aria-pressed="' + (x.home === 'report') + '">' + (x.home === 'report' ? '✓ ' : '') + 'Login แล้วเข้าหน้ารายงานก่อน</button></div><span class="tag">' + (A.users ? 'มีผู้ใช้ ' + rc + ' คน' : '') + (x.id === 'admin' ? ' · สิทธิ์ Admin ลบไม่ได้' : '') + '</span>'; }
       if (ty === 'pos') { var cnt = (A.users || []).filter(function (u) { return u.pos === (x.o || x.n); }).length; extra = '<span class="tag">' + (x.o && x.o !== x.n ? 'เปลี่ยนชื่อจาก "' + esc(x.o) + '" · ' : '') + (A.users ? 'มีผู้ใช้ ' + cnt + ' คน' : '') + '</span>'; }
-      if (ty === 'kpi') extra = '<div class="seg"><button class="' + (x[1] === 'f' ? 'on' : '') + '" data-kt="' + i + '" data-v="f">ทำได้/ทั้งหมด</button><button class="' + (x[1] === 'c' ? 'on' : '') + '" data-kt="' + i + '" data-v="c">นับครั้ง</button></div>';
+      if (ty === 'kpi') extra = '<div class="ef"><label>เป้าหมาย ' + (x[1] === 'f' ? '(ร้อยละ ≥)' : '(ไม่เกิน ครั้ง)') + '</label><input class="i" data-ktg="' + i + '" inputmode="decimal" value="' + esc(x[2] != null ? x[2] : '') + '" placeholder="ไม่ตั้ง" style="max-width:120px"></div><div class="seg"><button class="' + (x[1] === 'f' ? 'on' : '') + '" data-kt="' + i + '" data-v="f">ทำได้/ทั้งหมด</button><button class="' + (x[1] === 'c' ? 'on' : '') + '" data-kt="' + i + '" data-v="c">นับครั้ง</button></div>';
       return '<div class="erow"><div class="etop"><span class="num">' + (i + 1) + '</span><input class="i" data-nm="' + i + '" value="' + esc(nm) + '" aria-label="ชื่อรายการ"><div class="mv"><button data-mv="' + i + '" data-d="-1" ' + (i ? '' : 'disabled') + ' aria-label="เลื่อนขึ้น">↑</button><button data-mv="' + i + '" data-d="1" ' + (i < arr.length - 1 ? '' : 'disabled') + ' aria-label="เลื่อนลง">↓</button><button class="dl" data-rm="' + i + '" aria-label="ลบ">✕</button></div></div><div class="eext">' + extra + '</div></div>';
     }).join('');
     return chips +
@@ -386,23 +386,37 @@
   // ---------- reports & statistics (หัวหน้างาน / งานคุณภาพ / Admin only) ----------
   var TYPE_N = { L: 'ยาตู้เย็น', M1: 'ห้อง Negative', M2: 'Resuscitation', MD: 'ยา M2', T: 'อุณหภูมิตู้เย็น', E: 'นับผู้ป่วย ESI', N: 'ยาเสพติด/HAD', S: 'สรุปเวร' };
   var SH_S = { D: 'ช', E: 'บ', N: 'ด' }, SH_ORD = { N: 0, D: 1, E: 2 };
-  var REP_T = ['ภาพรวม', 'ประวัติการตรวจ', 'ยาและอุปกรณ์', 'ผู้ป่วย/ภาระงาน', 'เจ้าหน้าที่'];
+  var REP_T = ['ภาพรวม', 'KPI / รายเวร', 'ประวัติการตรวจ', 'ยาและอุปกรณ์', 'ผู้ป่วย/ภาระงาน', 'เจ้าหน้าที่'];
   function sum(a) { return a.reduce(function (x, y) { return x + (+y || 0); }, 0); }
   function pct(a, b) { return b ? Math.round(a * 100 / b) : 0; }
   function slotLabel(s) { return thDate(s.date).slice(0, -5) + ' ' + SH_S[s.shift]; }
+  var MON_TH = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+  var MON_S = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  function repSel() { var R = st.rep, t = C.currentShift(new Date()).date; return R.sel || (R.sel = { day: t, mo: +t.slice(5, 7), q: Math.floor((+t.slice(5, 7) - 1) / 3) + 1, y: +t.slice(0, 4) }); }
+  function repRange() { // period of the report: { from, to, label } (labels in Buddhist Era)
+    var R = st.rep, m = R.mode || 'recent', S = repSel(), today = C.currentShift(new Date()).date, sm, y, mo;
+    if (m === 'day') return { from: S.day, to: S.day, label: 'วันที่ ' + thDate(S.day) };
+    if (m === 'month') { y = S.y; mo = S.mo; return { from: y + '-' + (mo < 10 ? '0' : '') + mo + '-01', to: C.ymd(new Date(Date.UTC(y, mo, 0))), label: 'เดือน' + MON_TH[mo - 1] + ' ' + (y + 543) }; }
+    if (m === 'quarter') { sm = (S.q - 1) * 3; return { from: C.ymd(new Date(Date.UTC(S.y, sm, 1))), to: C.ymd(new Date(Date.UTC(S.y, sm + 3, 0))), label: 'ไตรมาส ' + S.q + '/' + (S.y + 543) + ' (' + MON_S[sm] + '–' + MON_S[sm + 2] + ')' }; }
+    if (m === 'year') return { from: S.y + '-01-01', to: S.y + '-12-31', label: 'ปี ' + (S.y + 543) };
+    if (m === 'custom' && R.cf && R.ct) return { from: R.cf, to: R.ct, label: thDate(R.cf) + ' – ' + thDate(R.ct) };
+    return { from: C.ymd(new Date(Date.parse(today + 'T00:00:00Z') - (R.days - 1) * 864e5)), to: today, label: R.days + ' วันล่าสุด' };
+  }
+  function repLabel() { var R = st.rep; return (R.label || '') + (R.sh ? ' · ' + SH[R.sh].name : ''); }
   function loadReport() {
-    var R = st.rep, today = C.currentShift(new Date()).date;
-    var to = R.custom && R.to ? R.to : today, from = R.custom && R.from ? R.from : C.ymd(new Date(Date.parse(to + 'T00:00:00Z') - (R.days - 1) * 864e5));
-    R.data = null; R.agg = null;
-    API.call('report', { from: from, to: to }).then(function (d) { R.data = d; R.from = d.from; R.to = d.to; R.agg = aggregate(d); render(); }, fail);
+    var R = st.rep, rg = repRange();
+    R.data = null; R.agg = null; R.label = rg.label;
+    API.call('report', { from: rg.from, to: rg.to }).then(function (d) { R.data = d; R.from = d.from; R.to = d.to; R.agg = aggregate(d); render(); }, fail);
   }
   function listKeys(t) { return itemKeys(st.cfg.lists[t]); }
   function aggregate(D) {
     var cfg = st.cfg, by = {}, now = Date.now(), A = { slots: [], notReady: [], freq: {}, temps: [], narcBad: [], exp: {}, person: {}, form: {}, kpi: {}, risks: [], rate: {}, staff: {}, hist: [] };
     D.records.forEach(function (r) { var k = r.date + '|' + r.shift; (by[k] = by[k] || { date: r.date, shift: r.shift })[r.type] = r; });
-    for (var t = Date.parse(D.from + 'T00:00:00Z'), t1 = Date.parse(D.to + 'T00:00:00Z'); t <= t1; t += 864e5) {
+    var first = D.records.reduce(function (m, r) { return !m || r.date < m ? r.date : m; }, null); // days before the first record (before the app was used) are not counted
+    A.since = first && first > D.from ? first : null;
+    for (var t = Date.parse((A.since || D.from) + 'T00:00:00Z'), t1 = Date.parse(D.to + 'T00:00:00Z'); t <= t1; t += 864e5) {
       var ds = C.ymd(new Date(t));
-      ['N', 'D', 'E'].forEach(function (sh) { if (C.shiftWindow(ds, sh).start <= now) A.slots.push(by[ds + '|' + sh] || { date: ds, shift: sh }); });
+      ['N', 'D', 'E'].forEach(function (sh) { if (st.rep.sh && sh !== st.rep.sh) return; if (C.shiftWindow(ds, sh).start <= now) A.slots.push(by[ds + '|' + sh] || { date: ds, shift: sh }); });
     }
     var info = cfg.form.filter(function (s) { return s.items.some(function (x) { return x.use === 'nurse'; }); })[0] || cfg.form[0];
     ['L', 'M1', 'M2', 'MD', 'T', 'E', 'N', 'S'].forEach(function (k) { A.rate[k] = 0; });
@@ -443,7 +457,7 @@
   function histResult(h) { var r = histResult0(h); if (h.r.p && h.r.p.dr) r = ['w', 'ร่าง · ' + r[1]]; return r; }
   function histResult0(h) {
     var p = h.r.p, k = h.k;
-    if (CL.indexOf(k) >= 0) { var keys = listKeys(k), y = keys.filter(function (x) { return p.chk && p.chk[x] === 'y'; }).length, n = Object.keys(p.chk || {}).filter(function (x) { return p.chk[x] === 'n'; }).length;
+    if (CL.indexOf(k) >= 0) { var keys = listKeys(k), y = p.yc != null ? p.yc : keys.filter(function (x) { return p.chk && p.chk[x] === 'y'; }).length, n = Object.keys(p.chk || {}).filter(function (x) { return p.chk[x] === 'n'; }).length;
       return [n ? 'bad' : y >= keys.length ? 'ok' : 'w', n ? lab(k, 'no') + ' ' + n + ' รายการ' : lab(k, 'yes') + ' ' + y + '/' + keys.length]; }
     if (k === 'T') { var bad = p.temp < st.cfg.temp.min || p.temp > st.cfg.temp.max; return [bad ? 'bad' : 'ok', (p.temp != null ? (+p.temp).toFixed(1) : '—') + ' °C' + (bad ? ' นอกช่วง' : '')]; }
     if (k === 'E') return ['ok', sum(p.esi || []) + ' ราย'];
@@ -504,7 +518,7 @@
     var pr = A.withE.filter(function (s) { return s.prod; }), avg = pr.length ? Math.round(sum(pr.map(function (s) { return s.prod.pct; })) / pr.length) : 0, over = pr.filter(function (s) { return s.prod.pct > 110; }).length;
     var soon = Object.keys(A.exp).filter(function (k) { var n = expDays(A.exp[k].date); return n != null && n <= 30; }).length;
     return '<div class="card full"><div class="tiles">' +
-      tile(n, 'เวรในช่วงนี้', thDate(st.rep.from) + ' – ' + thDate(st.rep.to)) + tile(pct(full, n) + '%', 'เวรที่ส่งเช็คครบ', full + '/' + n + ' เวร', full === n ? 'ok' : 'w') +
+      tile(n, 'เวรในช่วงนี้', esc(repLabel())) + tile(pct(full, n) + '%', 'เวรที่ส่งเช็คครบ', full + '/' + n + ' เวร', full === n ? 'ok' : 'w') +
       tile(sum(A.withE.map(function (s) { return s.pts; })), 'ผู้ป่วยรวม', A.withE.length ? 'เฉลี่ย ' + Math.round(sum(A.withE.map(function (s) { return s.pts; })) / A.withE.length) + ' ราย/เวร' : '') +
       tile(avg + '%', 'Productivity เฉลี่ย', 'เกิน 110%: ' + over + ' เวร', avg > 110 ? 'bad' : avg < 90 ? 'w' : 'ok') +
       tile(A.notReady.length, 'ครั้งที่อุปกรณ์/ยาไม่พร้อม', Object.keys(A.freq).length + ' รายการ', A.notReady.length ? 'bad' : 'ok') +
@@ -562,15 +576,86 @@
   }
   function reportView() {
     var R = st.rep, A = R.agg;
-    var ranges = [[7, '7 วัน'], [14, '14 วัน'], [30, '30 วัน'], [90, '90 วัน']];
-    var ctl = '<div class="card full noprint rep-ctl"><div class="chips">' + ranges.map(function (r) { return '<button class="chip ' + (!R.custom && R.days === r[0] ? 'on' : '') + '" data-rd="' + r[0] + '">' + r[1] + '</button>'; }).join('') +
-      '<button class="chip ' + (R.custom ? 'on' : '') + '" data-act="rcustom">กำหนดเอง</button></div>' +
-      (R.custom ? '<div class="rng"><label>จาก <input class="i" type="date" id="rf" value="' + esc(R.from || '') + '"></label><label>ถึง <input class="i" type="date" id="rt" value="' + esc(R.to || '') + '"></label><button class="btn sm" data-act="rgo">แสดง</button></div>' : '') +
-      '<details class="xpd" ' + (R.xpo ? 'open' : '') + '><summary>ส่งออกไฟล์ Excel (CSV) / พิมพ์ PDF</summary><div class="xp"><button class="btn sm ghost" data-xp="shift">สรุปรายเวร</button><button class="btn sm ghost" data-xp="hist">ประวัติการตรวจ</button><button class="btn sm ghost" data-xp="nr">รายการไม่พร้อม</button><button class="btn sm ghost" data-xp="staff">เจ้าหน้าที่</button><button class="btn sm ghost" data-act="print">พิมพ์ / PDF</button></div></details></div>';
-    var body = !A ? '<div class="card full"><span class="spin"></span> กำลังรวบรวมข้อมูล…</div>' : [repOverview, repHistory, repItems, repPatients, repStaff][R.tab](A);
-    return topbar('รายงานและสถิติ', A ? thDate(R.from) + ' – ' + thDate(R.to) : 'หัวหน้างาน · งานคุณภาพ · Admin', (canCheck() ? '<button class="btn sm ghost tb" data-act="toassign">' + (st.me.user.home === 'report' ? 'เช็คของ' : '‹ กลับ') + '</button> ' : '') + (perm() >= 2 ? '<button class="btn sm ghost tb" data-act="toadmin">Admin</button> ' : '') + (st.me.user.home === 'report' || !canCheck() ? '<button class="btn sm ghost tb" data-act="logout">ออก</button>' : '')) + chrome() +
+    var m = R.mode || 'recent', S = repSel(), yNow = +C.currentShift(new Date()).date.slice(0, 4), years = [];
+    for (var yy = yNow; yy >= Math.max(2025, yNow - 4); yy--) years.push(yy);
+    var ysel = function () { return '<select class="i" data-rsel="y">' + years.map(function (v) { return '<option value="' + v + '" ' + (S.y === v ? 'selected' : '') + '>ปี ' + (v + 543) + '</option>'; }).join('') + '</select>'; };
+    var pick = m === 'day' ? '<input class="i" type="date" data-rsel="day" value="' + esc(S.day) + '">'
+      : m === 'month' ? '<select class="i" data-rsel="mo">' + MON_TH.map(function (n, i) { return '<option value="' + (i + 1) + '" ' + (S.mo === i + 1 ? 'selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' + ysel()
+      : m === 'quarter' ? '<select class="i" data-rsel="q">' + [1, 2, 3, 4].map(function (q) { return '<option value="' + q + '" ' + (S.q === q ? 'selected' : '') + '>ไตรมาส ' + q + ' (' + MON_S[(q - 1) * 3] + '–' + MON_S[(q - 1) * 3 + 2] + ')</option>'; }).join('') + '</select>' + ysel()
+      : m === 'year' ? ysel()
+      : m === 'custom' ? '<label>จาก <input class="i" type="date" id="rf" value="' + esc(R.cf || R.from || '') + '"></label><label>ถึง <input class="i" type="date" id="rt" value="' + esc(R.ct || R.to || '') + '"></label><button class="btn sm" data-act="rgo">แสดง</button>'
+      : [7, 14, 30, 90].map(function (d) { return '<button class="chip ' + (R.days === d ? 'on' : '') + '" data-rd="' + d + '">' + d + ' วัน</button>'; }).join('');
+    var ctl = '<div class="card full noprint rep-ctl"><div class="seg rmode">' + [['recent', 'ล่าสุด'], ['day', 'วัน'], ['month', 'เดือน'], ['quarter', 'ไตรมาส'], ['year', 'ปี'], ['custom', 'กำหนดเอง']].map(function (o) { return '<button class="' + (m === o[0] ? 'on' : '') + '" data-rmode="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="rng">' + pick + '</div>' +
+      '<div class="chips rsh">' + [['', 'ทุกเวร'], ['D', 'เวรเช้า'], ['E', 'เวรบ่าย'], ['N', 'เวรดึก']].map(function (o) { return '<button class="chip ' + ((R.sh || '') === o[0] ? 'on' : '') + '" data-rsh="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="xp"><button class="btn sm" data-act="xlsx">ดาวน์โหลด Excel (.xlsx)</button><button class="btn sm ghost" data-act="print">พิมพ์ / PDF</button></div>' +
+      '<details class="xpd" ' + (R.xpo ? 'open' : '') + '><summary>ไฟล์ CSV แยกรายการ</summary><div class="xp"><button class="btn sm ghost" data-xp="shift">สรุปรายเวร</button><button class="btn sm ghost" data-xp="hist">ประวัติการตรวจ</button><button class="btn sm ghost" data-xp="nr">รายการไม่พร้อม</button><button class="btn sm ghost" data-xp="staff">เจ้าหน้าที่</button></div></details></div>';
+    var body = !A ? '<div class="card full"><span class="spin"></span> กำลังรวบรวมข้อมูล…</div>' : [repOverview, repKpiShift, repHistory, repItems, repPatients, repStaff][R.tab](A);
+    return topbar('รายงานและสถิติ', esc(repLabel()) + (A && R.from !== R.to ? ' · ' + thDate(R.from) + ' – ' + thDate(R.to) : ''), (canCheck() ? '<button class="btn sm ghost tb" data-act="toassign">' + (st.me.user.home === 'report' ? 'เช็คของ' : '‹ กลับ') + '</button> ' : '') + (perm() >= 2 ? '<button class="btn sm ghost tb" data-act="toadmin">Admin</button> ' : '') + (st.me.user.home === 'report' || !canCheck() ? '<button class="btn sm ghost tb" data-act="logout">ออก</button>' : '')) + chrome() +
       '<div class="tabs noprint">' + REP_T.map(function (t, i) { return '<button class="' + (i === R.tab ? 'on' : '') + '" data-rtab="' + i + '">' + t + '</button>'; }).join('') + '</div>' +
-      '<div class="body cols">' + ctl + '<h2 class="ponly">' + REP_T[R.tab] + ' · ' + (A ? thDate(R.from) + ' – ' + thDate(R.to) : '') + '</h2>' + body + '</div>';
+      '<div class="body cols">' + ctl + '<h2 class="ponly">' + REP_T[R.tab] + ' · ' + esc(repLabel()) + (A ? ' (' + thDate(R.from) + ' – ' + thDate(R.to) + ')' : '') + '</h2>' + body + '</div>';
+  }
+  // ----- KPI & per-shift tables (shared by the screen and the Excel file) -----
+  var RQ = ['L', 'M1', 'M2', 'MD', 'N', 'S']; // what a fully reported shift has
+  function infoSec() { return st.cfg.form.filter(function (sec) { return sec.items.some(function (x) { return x.use; }); })[0] || { items: [] }; }
+  function countItems() { var o = []; st.cfg.form.forEach(function (sec) { if (sec === infoSec()) return; sec.items.forEach(function (x) { if (x.k === 'c' || x.k === 's') o.push(x.n); }); }); return o; }
+  function doctorsOf(f) { var n = null; infoSec().items.forEach(function (x) { if (/แพทย์/.test(x.n) && f[x.n] != null) n = (n || 0) + (+f[x.n] || 0); }); return n; }
+  function shiftTable(A) {
+    var items = countItems(), num = function (v) { return v == null || v === '' ? '' : +v; };
+    var head = ['วันที่', 'เวร', 'ส่งข้อมูล', 'ผู้ป่วยรวม', 'ESI 1', 'ESI 2', 'ESI 3', 'ESI 4', 'ESI 5', 'แพทย์', 'พยาบาล', 'Productivity %', 'ควรมีพยาบาล', 'อุปกรณ์/ยาไม่พร้อม', 'อุณหภูมิตู้เย็น °C'].concat(items).concat(['ความเสี่ยง/ปัญหา']);
+    var rows = A.slots.slice().sort(function (a, b) { return a.date !== b.date ? (a.date < b.date ? -1 : 1) : SH_ORD[a.shift] - SH_ORD[b.shift]; }).map(function (sl) {
+      var f = sl.S ? sl.S.p.f || {} : {}, miss = RQ.filter(function (k) { return !sl[k]; }).length;
+      return [thDate(sl.date), SH[sl.shift].name, miss ? 'ขาด ' + miss + '/' + RQ.length : 'ครบ', num(sl.pts)].concat(sl.esi ? sl.esi.map(num) : ['', '', '', '', ''])
+        .concat([num(sl.S ? doctorsOf(f) : null), num(sl.nurses), sl.prod ? Math.round(sl.prod.pct) : '', sl.prod ? sl.prod.need : '', sl.nr, sl.T && sl.T.p.temp != null ? +sl.T.p.temp : ''])
+        .concat(items.map(function (k) { return num(f[k]); })).concat([sl.S ? sl.S.p.risk || '' : '']);
+    });
+    return { head: head, rows: rows, nItems: items.length };
+  }
+  function kpiTable(A) { // [name, numerator, denominator, %, target, result]
+    return st.cfg.kpi.map(function (k) {
+      var o = A.kpi[k[0]] || { a: 0, b: 0, c: 0, n: 0 }, t = k[2], has = t != null && t !== '';
+      if (k[1] === 'f') { var pc = o.b ? Math.round(o.a * 1000 / o.b) / 10 : null;
+        return [k[0], o.a, o.b, pc == null ? '' : pc, has ? '≥ ' + t + '%' : '', pc == null || !has ? '' : pc >= t ? 'ผ่าน' : 'ไม่ผ่าน', o.n]; }
+      return [k[0], o.c, '', '', has ? '≤ ' + t + ' ครั้ง' : '', !o.n || !has ? '' : o.c <= t ? 'ผ่าน' : 'ไม่ผ่าน', o.n];
+    });
+  }
+  function summaryRows(A) {
+    var n = A.slots.length, full = A.slots.filter(function (sl) { return RQ.every(function (k) { return sl[k]; }); }).length, es = [0, 0, 0, 0, 0];
+    A.withE.forEach(function (sl) { sl.esi.forEach(function (v, i) { es[i] += +v || 0; }); });
+    var pts = sum(es), pr = A.withE.filter(function (sl) { return sl.prod; }), soon = Object.keys(A.exp).filter(function (k) { var d = expDays(A.exp[k].date); return d != null && d <= 30; }).length;
+    var doc = [], nur = []; A.slots.forEach(function (sl) { if (!sl.S) return; var dc = doctorsOf(sl.S.p.f || {}); if (dc != null) doc.push(dc); if (sl.nurses != null) nur.push(sl.nurses); });
+    var avg = function (a, d) { return a.length ? Math.round(sum(a) / a.length * (d || 1)) / (d || 1) : ''; };
+    var rows = [['ช่วงเวลา', repLabel()], ['วันที่', thDate(A.since || st.rep.from) + ' – ' + thDate(st.rep.to) + (A.since ? ' (เริ่มนับจากวันแรกที่มีข้อมูล)' : '')], ['จำนวนเวร', n], ['เวรที่ส่งข้อมูลครบ', full], ['ร้อยละเวรที่ส่งครบ', n ? Math.round(full * 1000 / n) / 10 : ''],
+      ['ผู้ป่วยรวม', pts], ['ผู้ป่วยเฉลี่ยต่อเวร', avg(A.withE.map(function (sl) { return sl.pts; }), 10)]]
+      .concat(es.map(function (v, i) { return ['ESI ' + (i + 1), v]; }))
+      .concat([['แพทย์เฉลี่ยต่อเวร', avg(doc, 10)], ['พยาบาลเฉลี่ยต่อเวร', avg(nur, 10)], ['Productivity เฉลี่ย (%)', pr.length ? Math.round(sum(pr.map(function (sl) { return sl.prod.pct; })) / pr.length) : ''],
+        ['เวรที่ Productivity เกิน 110%', pr.filter(function (sl) { return sl.prod.pct > 110; }).length], ['ครั้งที่อุปกรณ์/ยาไม่พร้อม', A.notReady.length], ['ยาเสพติด/HAD ไม่ตรง (ครั้ง)', A.narcBad.length],
+        ['อุณหภูมิตู้เย็นนอกช่วง (ครั้ง)', A.temps.filter(function (t) { return t.bad; }).length], ['ยาใกล้หมดอายุใน 30 วัน (รายการ)', soon], ['ความเสี่ยง/ปัญหาที่รายงาน', A.risks.length]]);
+    countItems().forEach(function (k) { rows.push([k, A.form[k] || 0]); });
+    return rows;
+  }
+  function repKpiShift(A) {
+    var K = kpiTable(A), T = shiftTable(A), pill = function (r) { return r ? '<span class="pill ' + (r === 'ผ่าน' ? 'ok' : 'bad') + '">' + r + '</span>' : '<span class="tag">–</span>'; };
+    var head = T.head.slice(0, -1), shown = T.rows.slice(-200);
+    return '<div class="card full"><div class="sec"><h3 style="margin:0">ตัวชี้วัดคุณภาพ <span class="tag">' + esc(repLabel()) + '</span></h3></div><div class="tw"><table class="kt"><thead><tr><th>ตัวชี้วัด</th><th>ตัวตั้ง</th><th>ตัวหาร</th><th>ร้อยละ</th><th>เป้าหมาย</th><th>ผล</th></tr></thead><tbody>' +
+      K.map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + r[1] + '</td><td>' + (r[2] === '' ? '–' : r[2]) + '</td><td><b>' + (r[3] === '' ? '–' : r[3] + '%') + '</b></td><td>' + esc(r[4] || '–') + '</td><td>' + pill(r[5]) + '</td></tr>'; }).join('') +
+      '</tbody></table></div><p class="tag">ตัวตั้ง/ตัวหาร รวมจากสรุปเวรทุกเวรในช่วงนี้ · ตัวชี้วัดแบบนับครั้งแสดงจำนวนในช่อง ตัวตั้ง · Admin ตั้งเป้าหมายได้ที่ แก้เช็คลิสต์ › ตัวชี้วัด</p></div>' +
+      '<div class="card full"><div class="sec"><h3 style="margin:0">ข้อมูลรายเวร <span class="tag">' + T.rows.length + ' เวร</span></h3></div>' + (A.since ? '<p class="tag">เริ่มนับจาก ' + thDate(A.since) + ' วันแรกที่มีข้อมูลในช่วงนี้</p>' : '') + '<div class="tw"><table class="st"><thead><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      shown.map(function (r) { return '<tr>' + r.slice(0, -1).map(function (v, i) { return '<td' + (i < 2 ? ' style="white-space:nowrap"' : '') + '>' + (i === 2 ? '<span class="pill ' + (v === 'ครบ' ? 'ok' : 'w') + '">' + v + '</span>' : esc(v === '' ? '–' : v)) + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '</tbody></table></div>' + (T.rows.length > shown.length ? '<p class="tag">แสดง 200 เวรล่าสุด ดาวน์โหลด Excel เพื่อดูทั้งหมด</p>' : '') + (T.rows.length ? '' : '<p class="tag">ไม่มีข้อมูลในช่วงนี้</p>') + '</div>';
+  }
+  function exportXlsx() {
+    var R = st.rep, A = R.agg; if (!A) return toast('กำลังโหลดข้อมูล');
+    if (!window.XLSX) return toast('โหลดตัวสร้าง Excel ไม่สำเร็จ ลองรีเฟรช');
+    var T = shiftTable(A), nr = [['วันที่', 'เวร', 'หมวด', 'รายการ', 'หมายเหตุ', 'ผู้ตรวจ']];
+    A.notReady.forEach(function (x) { nr.push([thDate(x.date), SH[x.shift].name, TYPE_N[x.type], x.item, x.note, x.name]); });
+    A.narcBad.forEach(function (x) { nr.push([thDate(x.date), SH[x.shift].name, 'ยาเสพติด/HAD', x.drug, x.msg, x.name]); });
+    var sheets = [{ name: 'Summary', rows: [['หัวข้อ', 'ค่า']].concat(summaryRows(A)) },
+      { name: 'KPI', rows: [['ตัวชี้วัด', 'ตัวตั้ง', 'ตัวหาร', 'ร้อยละ', 'เป้าหมาย', 'ผล', 'จำนวนเวรที่กรอก']].concat(kpiTable(A)) },
+      { name: 'Shift Details', rows: [T.head].concat(T.rows) }, { name: 'Not Ready', rows: nr }];
+    var fn = 'ER-Samui-Report_' + (R.mode || 'recent') + (R.sh ? '-' + R.sh : '') + '_' + R.from + '_' + R.to + '.xlsx', blob = XLSX.blob(sheets), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = fn; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+    toast('ดาวน์โหลด ' + fn + ' แล้ว');
   }
   // ----- export -----
   function csv(rows) { return '﻿' + rows.map(function (r) { return r.map(function (v) { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n'); }
@@ -713,9 +798,11 @@
     if (act === 'register') { if (!st.reg.name.trim()) return toast('กรุณากรอกชื่อ-นามสกุล'); st.busy = true; render(); return API.call('register', { name: st.reg.name, nick: st.reg.nick }).then(function () { return API.call('me'); }).then(function (me) { afterMe(me); }, fail); }
     if (d.as) { st.busy = true; return API.call('actAs', { email: d.as }).then(function (me) { st.busy = false; LS.del('work'); st.work = null; afterMe(me); }, fail); }
     if (d.rtab) { st.rep.tab = +d.rtab; st.rep.open = null; return render(); }
-    if (d.rd) { st.rep.days = +d.rd; st.rep.custom = 0; loadReport(); return render(); }
-    if (act === 'rcustom') { st.rep.custom = 1; return render(); }
-    if (act === 'rgo') { st.rep.from = $('#rf').value; st.rep.to = $('#rt').value; if (!st.rep.from || !st.rep.to) return toast('กรุณาเลือกวันที่'); loadReport(); return render(); }
+    if (d.rd) { st.rep.days = +d.rd; loadReport(); return render(); }
+    if (d.rmode) { st.rep.mode = d.rmode; if (d.rmode !== 'custom') loadReport(); return render(); }
+    if (d.rsh != null) { st.rep.sh = d.rsh; if (st.rep.data) st.rep.agg = aggregate(st.rep.data); return render(); }
+    if (act === 'xlsx') return exportXlsx();
+    if (act === 'rgo') { st.rep.cf = $('#rf').value; st.rep.ct = $('#rt').value; if (!st.rep.cf || !st.rep.ct) return toast('กรุณาเลือกวันที่'); if ((Date.parse(st.rep.ct) - Date.parse(st.rep.cf)) / 864e5 > 366) return toast('เลือกได้ไม่เกิน 1 ปี'); loadReport(); return render(); }
     if (d.xp) return exportCsv(d.xp);
     if (act === 'print') return window.print();
     if (d.hf != null && st.scr === 'report') { st.rep.filt = d.hf; st.rep.open = null; return render(); }
@@ -816,12 +903,14 @@
   });
   document.addEventListener('change', function (ev) {
     var t = ev.target, d = t.dataset;
+    if (d.rsel && t.value) { var Sx = repSel(); Sx[d.rsel] = d.rsel === 'day' ? t.value : +t.value; loadReport(); return render(); }
     if (d.upos) return API.call('setUser', { email: d.upos, pos: t.value }).then(function () { return API.call('users'); }).then(function (r) { st.admin.users = r.users; toast('เปลี่ยนตำแหน่งแล้ว'); render(); }, fail);
     if (d.exp) { var p = d.exp.split('|'); draft(p[0]).exp[p[1]] = t.value; touch(p[0]); render.keep = true; render(); }
     if (d.nexp) { draft('N').exp[d.nexp] = t.value; touch('N'); render.keep = true; render(); }
     if (st.scr === 'admin' && st.admin.edit) {
       var arr = editArr(st.admin.edl), ch = false;
       if (d.nm != null) { var x = arr[+d.nm]; if (Array.isArray(x)) x[0] = t.value; else x.n = t.value; ch = true; }
+      if (d.ktg != null) { var kv = t.value.replace(/[^\d.]/g, ''); if (kv === '') arr[+d.ktg].length = 2; else arr[+d.ktg][2] = +kv; ch = true; }
       if (d.sub != null) { arr[+d.sub].sub = t.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean); ch = true; }
       if (d.ys != null) { if (t.checked) arr[+d.ys].ys = 1; else delete arr[+d.ys].ys; ch = true; }
       if (d.grp != null) { if (t.value.trim()) arr[+d.grp].g = t.value.trim(); else delete arr[+d.grp].g; ch = true; }

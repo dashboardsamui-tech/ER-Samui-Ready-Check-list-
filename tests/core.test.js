@@ -316,4 +316,16 @@ test('old position names move to the new list; งานคุณภาพ opens
   C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c });
   assert.strictEqual(C.handle(s, MORNING, 'a@gmail.com', 'me').user.home, ''); // Admin turned it off and it stays off
 });
+test('KPI targets saved; report covers up to a year and trims long-range payloads', () => {
+  const s = withStaff(); const c = C.handle(s, MORNING, 'admin@gmail.com', 'me').config;
+  c.kpi[0] = [c.kpi[0][0], 'f', '90']; c.kpi[1] = [c.kpi[1][0], 'f', 'x'];
+  const r = C.handle(s, MORNING, 'admin@gmail.com', 'saveConfig', { config: c }).config;
+  assert.deepStrictEqual(r.kpi[0].slice(1), ['f', 90]); assert.strictEqual(r.kpi[1].length, 2);
+  C.handle(s, MORNING, 'b@gmail.com', 'submit', { date: '2026-12-06', shift: 'D', role: 'M1', type: 'M1', payload: { chk: { a: 'y', b: 'n', c: 'y' }, note: { a: 'x', b: 'ชำรุด' } } });
+  const y = C.handle(s, MORNING, 'admin@gmail.com', 'report', { from: '2026-01-01', to: '2026-12-06' });
+  assert.strictEqual(y.from, '2026-01-01'); const m = y.records.find(x => x.type === 'M1');
+  assert.deepStrictEqual(m.p.chk, { b: 'n' }); assert.strictEqual(m.p.yc, 2); assert.deepStrictEqual(m.p.note, { b: 'ชำรุด' });
+  const w = C.handle(s, MORNING, 'admin@gmail.com', 'report', { from: '2026-12-01', to: '2026-12-06' });
+  assert.strictEqual(w.records.find(x => x.type === 'M1').p.chk.a, 'y'); // short ranges keep everything
+});
 console.log(`\n${pass} passed`);
